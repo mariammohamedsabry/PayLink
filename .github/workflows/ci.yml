@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore PayLink.slnx
+
+      - name: Lint (format check)
+        run: dotnet format PayLink.slnx --verify-no-changes --no-restore
+
+      - name: Build
+        run: dotnet build PayLink.slnx -c Release --no-restore
+
+      - name: Test
+        run: dotnet test PayLink.slnx -c Release --no-build
