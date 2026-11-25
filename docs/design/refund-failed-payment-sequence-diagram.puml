@@ -1,0 +1,47 @@
+@startuml
+title PayLink - Sequence Diagram: Refund a Failed Payment (Failed to Refunded)
+autonumber
+
+actor Customer
+participant "IBillerGateway\n(biller adapter)" as Gateway
+participant "Reconciliation" as Recon
+participant "PaymentProcessing\n(Application)" as PP
+participant Payment
+participant Notifications
+participant "FraudChecks\n(rule chain)" as Fraud
+participant Wallet
+participant JournalTransaction as Ledger
+
+== Authoritative failure outcome is established ==
+alt payment was SentToBiller: biller refuses (or sends a failed callback)
+  Gateway -> PP : Refused(paymentReference, reason)
+else payment was Unknown: biller later refuses (callback or status check)
+  Gateway -> PP : Refused(paymentReference, reason)
+else payment was Unknown: complete settlement data has no such payment
+  Recon -> PP : paymentNotReceived(paymentReference)
+end
+PP -> Payment : transitionTo(Failed)
+Payment --> PP : state = Failed
+
+== Customer notification (FR-22) ==
+PP -> Notifications : notifyOutcome(paymentReference, Failed, reason)
+Notifications --> Customer : SMS and push message with clear reason
+
+== Release hold and reach Refunded (FR-12) ==
+group single atomic transaction
+  PP -> Wallet : releaseHold(paymentReference)
+  Wallet -> Ledger : post(Release: held funds to wallet liability)
+  Ledger --> Wallet : posted (balanced)
+  Wallet --> PP : hold released
+  PP -> Fraud : releaseDailyLimit(paymentReference)
+  PP -> Payment : transitionTo(Refunded)
+  Payment --> PP : state = Refunded (final)
+end
+
+note over PP, Payment
+  This diagram is where a payment enters Failed (referenced from the
+  pay-bill diagram). Unknown payments are never refunded directly:
+  Refunded is reached only through Failed. Completed payments are not
+  handled here (FR-27 records a request and a support decision only).
+end note
+@enduml

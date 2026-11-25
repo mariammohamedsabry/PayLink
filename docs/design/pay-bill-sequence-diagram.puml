@@ -1,0 +1,134 @@
+@startuml
+title PayLink - Sequence Diagram: Pay a Bill (synchronous biller, e.g. ElectroCo)
+autonumber
+
+actor Customer
+participant "PaymentProcessing\n(Application)" as PP
+participant "BillerCatalog" as Catalog
+participant "IBillerGateway\n(biller adapter)" as Gateway
+participant "Biller\n(external)" as Biller
+participant FeeCalculator as FeeCalc
+participant Payment
+participant "FraudChecks\n(rule chain)" as Fraud
+participant Wallet
+participant JournalTransaction as Ledger
+participant Notifications
+
+== Bill inquiry and fee preview (FR-7, FR-8) ==
+Customer -> PP : inquireBill(serviceId, inputValues)
+PP -> Catalog : getActiveService(serviceId)
+alt service disabled or required fields missing
+  PP --> Customer : inquiry error (bill not payable)
+else service active and fields valid
+  alt service has a live inquiry (ElectroCo, AquaCo)
+    PP -> Gateway : inquireBill(serviceId, inputValues)
+    Gateway -> Biller : bill inquiry (provider protocol)
+    alt inquiry succeeds
+      Biller --> Gateway : bill amount
+      Gateway --> PP : BillInfo(billAmount)
+      PP -> FeeCalc : calculateFee(service, billAmount, now)
+      FeeCalc --> PP : serviceFee
+      PP --> Customer : billAmount, serviceFee, totalAmount
+    else biller inquiry error
+      Gateway --> PP : inquiry error
+      PP --> Customer : inquiry error (bill not payable)
+    end
+  else no live inquiry (TopUpNet, NetCo)
+    note over PP
+      Local quote (AD-21): the amount is entered by
+      the customer and the biller is not called.
+    end note
+    PP -> FeeCalc : calculateFee(service, enteredAmount, now)
+    FeeCalc --> PP : serviceFee
+    PP --> Customer : amount, serviceFee, totalAmount
+  end
+  note right of FeeCalc
+    Checks an active promotion for the biller first,
+    then applies the service's fee rule.
+  end note
+end
+
+== Payment request (FR-9, FR-10) ==
+Customer -> PP : payBill(inquiryId, idempotencyKey)
+PP -> Payment : findByIdempotencyKey(customer, key)
+alt same key, same payload
+  PP --> Customer : existing paymentReference and current state
+else same key, different payload
+  PP --> Customer : conflicting request rejected
+else new key
+  alt request malformed, inquiry expired or service disabled
+    PP --> Customer : validation error (no payment created)
+  else request valid
+    PP -> Payment : create() [state = Initiated]
+    PP -> Fraud : check(customer, service, billAmount)
+    note right of Fraud
+      blocked account, velocity (more than 5 in 60 s),
+      single-payment limit (stricter of global and service
+      limits) and daily limit
+    end note
+    Fraud --> PP : pass / fail with reason
+    PP -> Wallet : getAvailableBalance()
+    Wallet --> PP : availableBalance
+    alt fraud or limit check fails, or funds insufficient
+      PP -> Payment : transitionTo(Rejected)
+      PP --> Customer : Rejected with clear reason
+    else all local checks pass
+      group single atomic transaction (rolled back on failure)
+        PP -> Fraud : reserveDailyLimit(billAmount)
+        PP -> Wallet : placeHold(paymentReference, totalAmount)
+        Wallet -> Ledger : post(Hold: wallet liability to held funds)
+        Ledger --> Wallet : posted (balanced)
+        PP -> Payment : transitionTo(FundsHeld)
+      end
+      alt hold and limit reservation committed
+        PP -> Payment : transitionTo(SentToBiller)
+        PP -> Gateway : submitPayment(paymentReference, serviceId, billAmount)
+        Gateway -> Biller : payment request (unique reference)
+        alt Biller confirms
+          Biller --> Gateway : paid
+          Gateway --> PP : Confirmed
+          PP -> Payment : transitionTo(Completed)
+          group single atomic transaction
+            PP -> Wallet : finaliseHold()
+            Wallet -> Ledger : post(consume hold: biller payable + fee revenue)
+            opt payment made by an Agent
+              PP -> PP : calculate commission (40% of serviceFee)
+              PP -> Ledger : post(commission payable, credit agent wallet)
+            end
+          end
+          PP -> Notifications : notifyOutcome(paymentReference, Completed)
+          Notifications --> Customer : SMS and push message
+          PP --> Customer : paymentReference, Completed
+        else Biller refuses
+          Biller --> Gateway : refused(errorCode)
+          Gateway --> PP : Refused(reason)
+          ref over PP, Payment, Wallet, Ledger : Refund a failed payment (refund-failed-payment-sequence-diagram)
+          PP --> Customer : paymentReference, Failed with reason
+        else no answer within 10 seconds (or uncertain transport error)
+          Gateway --> PP : Timeout
+          PP -> Payment : transitionTo(Unknown)
+          note over PP, Wallet
+            Hold and daily-limit reservation stay in place; no refund.
+            Status re-queried after 1, 5 and 15 minutes (FR-13)
+            when the biller supports a status check.
+          end note
+          PP --> Customer : paymentReference, "being processed"
+        end
+      else a concurrent request already used the funds or the limit
+        note over PP, Wallet
+          Transaction rolled back: nothing is held (hard case 4).
+        end note
+        PP -> Payment : transitionTo(Rejected)
+        PP --> Customer : Rejected with clear reason
+      end
+    end
+  end
+end
+
+note over Gateway, Biller
+  Not shown: TopUpNet. Its "accepted" answer keeps the payment in SentToBiller
+  until the callback (FR-14); if no callback arrives within the configured wait
+  (default 30 minutes) the payment becomes Unknown (AD-19).
+  Late outcomes of Unknown payments are not shown either.
+end note
+@enduml

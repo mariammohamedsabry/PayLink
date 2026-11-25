@@ -1,0 +1,375 @@
+@startuml
+title PayLink - Domain Class Diagram (Phase 1)
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "Accounts and Wallet" {
+  abstract class User {
+    #userId: String
+    #fullName: String
+    #phoneNumber: String
+    #email: String
+    #passwordHash: String
+  }
+  class Customer extends User {
+    -verificationLevel: VerificationLevel
+    -status: AccountStatus
+    -blockedUntil: DateTime
+    +upgradeToVerified()
+    +block(until: DateTime)
+    +unblock()
+  }
+  class Agent extends User
+  class Administrator extends User
+  class SupportEmployee extends User
+
+  class Wallet {
+    -walletId: String
+    +getAvailableBalance(): Decimal
+    +getHeldBalance(): Decimal
+    +placeHold(paymentReference: String, amount: Decimal)
+    +finaliseHold()
+    +releaseHold()
+  }
+  class Hold {
+    -holdId: String
+    -amount: Decimal
+    -status: HoldStatus
+    -createdAt: DateTime
+    -releasedAt: DateTime
+  }
+  class JournalTransaction {
+    -journalId: String
+    -transactionType: String
+    -reason: String
+    -postedAt: DateTime
+    +post()
+    +isBalanced(): Boolean
+  }
+  class LedgerEntry {
+    -entryId: String
+    -accountCategory: AccountCategory
+    -direction: String
+    -amount: Decimal
+  }
+  class TopUp {
+    -topUpId: String
+    -amount: Decimal
+    -method: TopUpMethod
+    -status: TopUpStatus
+    -requestedAt: DateTime
+  }
+  class RefundRequest {
+    -requestId: String
+    -status: RefundRequestStatus
+    -requestedAt: DateTime
+    -decidedAt: DateTime
+    +approve()
+    +decline()
+  }
+  enum VerificationLevel {
+    Basic
+    Verified
+  }
+  enum AccountStatus {
+    Active
+    Blocked
+  }
+  enum HoldStatus {
+    Active
+    Finalised
+    Released
+  }
+  enum TopUpMethod {
+    SimulatedCard
+    AgentCash
+  }
+  enum TopUpStatus {
+    Accepted
+    Declined
+  }
+  enum RefundRequestStatus {
+    Pending
+    Approved
+    Declined
+  }
+  enum AccountCategory {
+    CustomerWalletLiability
+    AgentWalletLiability
+    HeldFunds
+    BillerPayableClearing
+    PayLinkFeeRevenue
+    AgentCommissionPayable
+    FundingTopUpClearing
+  }
+}
+
+package "Biller Catalog" {
+  class Biller {
+    -billerId: String
+    -name: String
+    -status: CatalogStatus
+    +disable()
+  }
+  class BillerService {
+    -serviceId: String
+    -name: String
+    -serviceType: String
+    -supportsLiveInquiry: Boolean
+    -minAmount: Decimal
+    -maxAmount: Decimal
+    -status: CatalogStatus
+    +isActive(): Boolean
+  }
+  class ServiceInputField {
+    -fieldName: String
+    -isRequired: Boolean
+  }
+  enum CatalogStatus {
+    Active
+    Disabled
+  }
+}
+
+package "Biller Integration" {
+  interface IBillerGateway <<application port>> {
+    +inquireBill(serviceId, inputValues): BillInfo
+    +submitPayment(paymentReference, serviceId, amount): BillerResult
+    +checkStatus(paymentReference): BillerResult
+  }
+  class BillInfo {
+    -billAmount: Decimal
+  }
+  class BillerResult {
+    -outcome: BillerOutcome
+    -reason: String
+    -externalEventId: String
+  }
+  enum BillerOutcome {
+    Confirmed
+    Refused
+    Accepted
+    Timeout
+  }
+}
+
+package "Payment Processing" {
+  class BillInquiry {
+    -inquiryId: String
+    -inputValues: Map
+    -billAmount: Decimal
+    -serviceFee: Decimal
+    -totalAmount: Decimal
+    -inquiredAt: DateTime
+    -expiresAt: DateTime
+    +isExpired(): Boolean
+  }
+  class Payment {
+    -paymentReference: String
+    -idempotencyKey: String
+    -requestFingerprint: String
+    -billAmount: Decimal
+    -serviceFee: Decimal
+    -totalAmount: Decimal
+    -state: PaymentState
+    -createdAt: DateTime
+    +getTotalAmount(): Decimal
+    +transitionTo(newState: PaymentState)
+  }
+  class PaymentEvent {
+    -eventType: String
+    -fromState: PaymentState
+    -toState: PaymentState
+    -externalEventId: String
+    -details: String
+    -occurredAt: DateTime
+  }
+  enum PaymentState {
+    Initiated
+    FundsHeld
+    SentToBiller
+    Completed
+    Rejected
+    Failed
+    Unknown
+    Refunded
+  }
+}
+
+package "Fraud Checks" {
+  class DailyLimitReservation {
+    -reservationId: String
+    -businessDate: Date
+    -amount: Decimal
+    -released: Boolean
+  }
+}
+
+package "Fees and Commissions" {
+  class FeeCalculator {
+    +calculateFee(service: BillerService, billAmount: Decimal, at: DateTime): Decimal
+  }
+  abstract class FeeRule {
+    -feeRuleId: String
+    +calculateFee(billAmount: Decimal): Decimal
+  }
+  class FixedFee extends FeeRule {
+    -amount: Decimal
+  }
+  class PercentageFee extends FeeRule {
+    -rate: Decimal
+    -minimumFee: Decimal
+  }
+  class TieredFee extends FeeRule {
+    -threshold: Decimal
+    -feeUpToThreshold: Decimal
+    -feeAboveThreshold: Decimal
+  }
+  class Promotion {
+    -promotionId: String
+    -startDate: DateTime
+    -endDate: DateTime
+    +isActive(at: DateTime): Boolean
+  }
+  class Commission {
+    -commissionId: String
+    -amount: Decimal
+    -creditedAt: DateTime
+  }
+}
+
+package "Notifications" {
+  class Notification {
+    -notificationId: String
+    -channel: NotificationChannel
+    -status: NotificationStatus
+    -retryCount: int
+    +markUndelivered()
+  }
+  class NotificationTemplate {
+    -templateCode: String
+    -channel: NotificationChannel
+    -body: String
+  }
+  enum NotificationChannel {
+    SMS
+    Email
+    Push
+  }
+  enum NotificationStatus {
+    Pending
+    Sent
+    Retrying
+    Undelivered
+  }
+}
+
+package "Reconciliation" {
+  class SettlementFile {
+    -settlementFileId: String
+    -businessDate: Date
+    -receivedAt: DateTime
+  }
+  class SettlementRecord {
+    -recordId: String
+    -paymentReference: String
+    -amount: Decimal
+  }
+  class ReconciliationReport {
+    -reportId: String
+    -generatedAt: DateTime
+    -matchedCount: int
+  }
+  class Discrepancy {
+    -discrepancyId: String
+    -discrepancyType: String
+    -details: String
+  }
+}
+
+package "Cross-cutting" {
+  class AuditLogEntry {
+    -auditId: String
+    -occurredAt: DateTime
+    -action: String
+    -reason: String
+    -targetType: String
+    -targetId: String
+  }
+  class ConfigurationSetting {
+    -settingKey: String
+    -settingValue: String
+    -updatedAt: DateTime
+  }
+}
+
+note right of Wallet
+  Balances are derived from
+  LedgerEntry; never stored
+  or overwritten.
+  A wallet belongs to exactly one
+  Customer or one Agent.
+end note
+
+note bottom of IBillerGateway
+  Implemented in the Infrastructure layer by one
+  adapter per biller (ElectroCo, AquaCo, TopUpNet).
+  Payment Processing depends only on this port.
+end note
+
+' --- Accounts and Wallet ---
+Customer "0..1" -- "1" Wallet : owns
+Agent "0..1" -- "1" Wallet : owns
+Wallet "0..1" -- "0..*" LedgerEntry : posted to
+JournalTransaction "1" *-- "2..*" LedgerEntry : contains
+Wallet "1" -- "0..*" Hold : holds
+Wallet "1" -- "0..*" TopUp : funded by
+Agent "0..1" -- "0..*" TopUp : collects cash for
+JournalTransaction "0..*" -- "0..1" TopUp : traced to
+Customer "1" -- "0..*" RefundRequest : requests
+SupportEmployee "0..1" -- "0..*" RefundRequest : reviews
+
+' --- Biller Integration ---
+IBillerGateway ..> BillInfo : returns
+IBillerGateway ..> BillerResult : returns
+BillerResult --> BillerOutcome
+
+' --- Payment Processing ---
+Customer "1" -- "0..*" Payment : initiates
+Agent "0..1" -- "0..*" Payment : assists
+Customer "1" -- "0..*" BillInquiry : requests
+BillInquiry "1" -- "0..*" Payment : basis of
+Payment "1" *-- "0..*" PaymentEvent : history
+Payment "1" -- "0..1" Hold : reserves
+Payment "1" -- "0..1" DailyLimitReservation : reserves limit
+Payment "1" -- "0..*" RefundRequest : subject of
+JournalTransaction "0..*" -- "0..1" Payment : traced to
+Payment ..> IBillerGateway : submits through
+
+' --- Catalog and fees ---
+Biller "1" *-- "0..*" BillerService : offers
+BillerService "1" *-- "0..*" ServiceInputField : requires
+BillerService "1" -- "0..*" BillInquiry : inquired for
+BillerService "0..*" -- "1" FeeRule : charged by
+Biller "1" -- "0..*" Promotion : promoted by
+FeeCalculator ..> FeeRule : applies
+FeeCalculator ..> Promotion : checks first
+
+' --- Commission and notifications ---
+Payment "1" -- "0..1" Commission : earns
+Agent "1" -- "0..*" Commission : receives
+Payment "1" -- "0..*" Notification : triggers
+NotificationTemplate "1" -- "0..*" Notification : rendered from
+
+' --- Reconciliation ---
+Biller "1" -- "0..*" SettlementFile : provides
+SettlementFile "1" *-- "0..*" SettlementRecord : lists
+SettlementFile "1" -- "0..1" ReconciliationReport : reconciled in
+ReconciliationReport "1" *-- "0..*" Discrepancy : flags
+Discrepancy "0..*" -- "0..1" Payment : concerns
+Discrepancy "0..*" -- "0..1" SettlementRecord : concerns
+
+' --- Audit ---
+User "0..1" -- "0..*" AuditLogEntry : performs
+JournalTransaction "0..1" -- "0..*" AuditLogEntry : audited by
+@enduml

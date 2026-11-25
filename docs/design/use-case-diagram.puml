@@ -1,0 +1,102 @@
+@startuml
+title PayLink - Use Case Diagram (Phase 1)
+left to right direction
+skinparam packageStyle rectangle
+
+actor Customer
+actor Agent
+actor "Administrator" as Admin
+actor "Support Employee" as Support
+actor "Biller\n(external)" as Biller
+
+rectangle "PayLink System" {
+
+  package "Accounts and Wallet" {
+    usecase "Register Customer" as UC_Register
+    usecase "Upgrade Customer to Verified" as UC_Verify
+    usecase "View Wallet and History" as UC_Wallet
+    usecase "Top Up Wallet" as UC_TopUp
+    usecase "Record Agent Cash Top-Up" as UC_AgentTopUp
+    usecase "Request Refund of\nCompleted Payment" as UC_RefundReq
+    usecase "Review Refund Request" as UC_RefundReview
+  }
+
+  package "Biller Catalog" {
+    usecase "Manage Billers and Services" as UC_Manage
+    usecase "View Billers and Input Fields" as UC_ViewBillers
+  }
+
+  package "Payment Processing" {
+    usecase "Inquire Bill" as UC_Inquire
+    usecase "Pay Bill" as UC_Pay
+    usecase "Handle Unknown Payment" as UC_Unknown
+    usecase "Refund Failed Payment" as UC_RefundFailed
+    usecase "Receive Biller Callback" as UC_Callback
+    usecase "Search Payment by Reference" as UC_Search
+  }
+
+  package "Fraud Checks" {
+    usecase "Apply Fraud and Limit Checks" as UC_Checks
+    usecase "Block or Unblock Account" as UC_Block
+  }
+
+  package "Fees and Commissions" {
+    usecase "Configure Fees and Limits" as UC_Config
+    usecase "Calculate Service Fee" as UC_Fee
+    usecase "Credit Agent Commission" as UC_Commission
+  }
+
+  package "Notifications" {
+    usecase "Notify Customer of Outcome" as UC_Notify
+  }
+
+  package "Reconciliation" {
+    usecase "Reconcile Settlement File" as UC_Reconcile
+    usecase "Review Reconciliation Report" as UC_ReviewRecon
+  }
+
+  usecase "View Daily Totals" as UC_Totals
+}
+
+' --- Customer ---
+Customer -- UC_Register
+Customer -- UC_Wallet
+Customer -- UC_TopUp
+Customer -- UC_RefundReq
+Customer -- UC_ViewBillers
+Customer -- UC_Inquire
+Customer -- UC_Pay
+
+' --- Agent ---
+Agent -- UC_AgentTopUp
+Agent -- UC_Inquire
+Agent -- UC_Pay
+
+' --- Administrator ---
+Admin -- UC_Manage
+Admin -- UC_Config
+Admin -- UC_Totals
+
+' --- Support Employee ---
+Support -- UC_Verify
+Support -- UC_Search
+Support -- UC_Block
+Support -- UC_RefundReview
+Support -- UC_ReviewRecon
+
+' --- Biller (external) ---
+UC_Inquire -- Biller
+UC_Pay -- Biller
+UC_Unknown -- Biller
+UC_Callback -- Biller
+UC_Reconcile -- Biller
+
+' --- include / extend ---
+UC_Inquire ..> UC_Fee : <<include>>
+UC_Pay ..> UC_Inquire : <<include>>
+UC_Pay ..> UC_Checks : <<include>>
+UC_Unknown ..> UC_Pay : <<extend>>\n[timeout or uncertain outcome]
+UC_RefundFailed ..> UC_Pay : <<extend>>\n[payment is Failed]
+UC_Commission ..> UC_Pay : <<extend>>\n[agent payment Completed]
+UC_Notify ..> UC_Pay : <<extend>>\n[payment Completed or Failed]
+@enduml

@@ -1,0 +1,387 @@
+@startuml
+title PayLink - ER Diagram (Phase 1, SQL Server 2022)
+hide circle
+skinparam linetype ortho
+skinparam classAttributeIconSize 0
+
+' Conventions:
+'  * = NOT NULL, <<PK>> primary key, <<FK>> foreign key, <<UQ>> unique
+'  All money columns are DECIMAL(18,2) in EGP (never float).
+'  No balance column exists anywhere: balances are derived from ledger_entries.
+
+package "Accounts and Wallet" {
+
+  entity "users" as users {
+    * user_id : BIGINT <<PK>>
+    --
+    * role : VARCHAR(20)
+    * full_name : NVARCHAR(150)
+    * phone_number : VARCHAR(20) <<UQ>>
+    email : VARCHAR(150)
+    * password_hash : VARCHAR(255)
+    * created_at : DATETIME2
+  }
+
+  entity "customer_profiles" as customer_profiles {
+    * user_id : BIGINT <<PK>> <<FK>>
+    --
+    * verification_level : VARCHAR(10)
+    * account_status : VARCHAR(10)
+    blocked_until : DATETIME2
+  }
+
+  entity "wallets" as wallets {
+    * wallet_id : BIGINT <<PK>>
+    --
+    * owner_user_id : BIGINT <<FK>> <<UQ>>
+    * currency : CHAR(3)
+    * created_at : DATETIME2
+  }
+
+  entity "journal_transactions" as journal_transactions {
+    * journal_id : BIGINT <<PK>>
+    --
+    * transaction_type : VARCHAR(30)
+    * reason : NVARCHAR(255)
+    payment_id : BIGINT <<FK>>
+    top_up_id : BIGINT <<FK>>
+    * posted_at : DATETIME2
+  }
+
+  entity "ledger_entries" as ledger_entries {
+    * entry_id : BIGINT <<PK>>
+    --
+    * journal_id : BIGINT <<FK>>
+    wallet_id : BIGINT <<FK>>
+    * account_category : VARCHAR(30)
+    * direction : CHAR(1)
+    * amount : DECIMAL(18,2)
+  }
+
+  entity "holds" as holds {
+    * hold_id : BIGINT <<PK>>
+    --
+    * wallet_id : BIGINT <<FK>>
+    * payment_id : BIGINT <<FK>> <<UQ>>
+    * amount : DECIMAL(18,2)
+    * status : VARCHAR(15)
+    * created_at : DATETIME2
+    released_at : DATETIME2
+  }
+
+  entity "top_ups" as top_ups {
+    * top_up_id : BIGINT <<PK>>
+    --
+    * wallet_id : BIGINT <<FK>>
+    agent_user_id : BIGINT <<FK>>
+    * amount : DECIMAL(18,2)
+    * method : VARCHAR(20)
+    * status : VARCHAR(15)
+    * requested_at : DATETIME2
+  }
+
+  entity "refund_requests" as refund_requests {
+    * request_id : BIGINT <<PK>>
+    --
+    * payment_id : BIGINT <<FK>>
+    * requested_by_user_id : BIGINT <<FK>>
+    reviewed_by_user_id : BIGINT <<FK>>
+    * status : VARCHAR(15)
+    * requested_at : DATETIME2
+    decided_at : DATETIME2
+  }
+}
+
+package "Biller Catalog" {
+
+  entity "billers" as billers {
+    * biller_id : BIGINT <<PK>>
+    --
+    * name : NVARCHAR(100)
+    * integration_code : VARCHAR(30) <<UQ>>
+    * status : VARCHAR(10)
+  }
+
+  entity "biller_services" as biller_services {
+    * service_id : BIGINT <<PK>>
+    --
+    * biller_id : BIGINT <<FK>>
+    * fee_rule_id : BIGINT <<FK>>
+    * name : NVARCHAR(100)
+    * service_type : VARCHAR(20)
+    * supports_live_inquiry : BIT
+    min_amount : DECIMAL(18,2)
+    max_amount : DECIMAL(18,2)
+    * status : VARCHAR(10)
+  }
+
+  entity "service_input_fields" as service_input_fields {
+    * field_id : BIGINT <<PK>>
+    --
+    * service_id : BIGINT <<FK>>
+    * field_name : VARCHAR(50)
+    * is_required : BIT
+  }
+}
+
+package "Fees and Commissions" {
+
+  entity "fee_rules" as fee_rules {
+    * fee_rule_id : BIGINT <<PK>>
+    --
+    * rule_type : VARCHAR(12)
+    fixed_amount : DECIMAL(18,2)
+    rate : DECIMAL(9,6)
+    minimum_fee : DECIMAL(18,2)
+    tier_threshold : DECIMAL(18,2)
+    fee_up_to_threshold : DECIMAL(18,2)
+    fee_above_threshold : DECIMAL(18,2)
+  }
+
+  entity "promotions" as promotions {
+    * promotion_id : BIGINT <<PK>>
+    --
+    * biller_id : BIGINT <<FK>>
+    * start_date : DATETIME2
+    * end_date : DATETIME2
+  }
+
+  entity "commissions" as commissions {
+    * commission_id : BIGINT <<PK>>
+    --
+    * payment_id : BIGINT <<FK>> <<UQ>>
+    * agent_user_id : BIGINT <<FK>>
+    * journal_id : BIGINT <<FK>>
+    * amount : DECIMAL(18,2)
+    * credited_at : DATETIME2
+  }
+}
+
+package "Payment Processing" {
+
+  entity "bill_inquiries" as bill_inquiries {
+    * inquiry_id : BIGINT <<PK>>
+    --
+    * customer_id : BIGINT <<FK>>
+    * service_id : BIGINT <<FK>>
+    * input_values : NVARCHAR(MAX)
+    * bill_amount : DECIMAL(18,2)
+    * service_fee : DECIMAL(18,2)
+    * total_amount : DECIMAL(18,2)
+    * inquired_at : DATETIME2
+    * expires_at : DATETIME2
+  }
+
+  entity "payments" as payments {
+    * payment_id : BIGINT <<PK>>
+    --
+    * payment_reference : VARCHAR(40) <<UQ>>
+    * customer_id : BIGINT <<FK>>
+    agent_user_id : BIGINT <<FK>>
+    * inquiry_id : BIGINT <<FK>>
+    * idempotency_key : VARCHAR(100)
+    * request_fingerprint : VARCHAR(64)
+    * bill_amount : DECIMAL(18,2)
+    * service_fee : DECIMAL(18,2)
+    * total_amount : DECIMAL(18,2)
+    * state : VARCHAR(15)
+    * created_at : DATETIME2
+    * updated_at : DATETIME2
+  }
+
+  entity "payment_events" as payment_events {
+    * event_id : BIGINT <<PK>>
+    --
+    * payment_id : BIGINT <<FK>>
+    * event_type : VARCHAR(30)
+    from_state : VARCHAR(15)
+    to_state : VARCHAR(15)
+    external_event_id : VARCHAR(100)
+    details : NVARCHAR(500)
+    * occurred_at : DATETIME2
+  }
+
+  entity "daily_limit_reservations" as daily_limit_reservations {
+    * reservation_id : BIGINT <<PK>>
+    --
+    * payment_id : BIGINT <<FK>> <<UQ>>
+    * customer_id : BIGINT <<FK>>
+    * business_date : DATE
+    * amount : DECIMAL(18,2)
+    * released : BIT
+  }
+}
+
+package "Notifications" {
+
+  entity "notification_templates" as notification_templates {
+    * template_code : VARCHAR(50) <<PK>>
+    --
+    * channel : VARCHAR(10)
+    * body : NVARCHAR(500)
+  }
+
+  entity "notifications" as notifications {
+    * notification_id : BIGINT <<PK>>
+    --
+    * payment_id : BIGINT <<FK>>
+    * recipient_user_id : BIGINT <<FK>>
+    * template_code : VARCHAR(50) <<FK>>
+    * channel : VARCHAR(10)
+    * status : VARCHAR(15)
+    * retry_count : INT
+    * created_at : DATETIME2
+    last_attempt_at : DATETIME2
+  }
+}
+
+package "Reconciliation" {
+
+  entity "settlement_files" as settlement_files {
+    * settlement_file_id : BIGINT <<PK>>
+    --
+    * biller_id : BIGINT <<FK>>
+    * business_date : DATE
+    * received_at : DATETIME2
+  }
+
+  entity "settlement_records" as settlement_records {
+    * record_id : BIGINT <<PK>>
+    --
+    * settlement_file_id : BIGINT <<FK>>
+    * payment_reference : VARCHAR(40)
+    * amount : DECIMAL(18,2)
+  }
+
+  entity "reconciliation_reports" as reconciliation_reports {
+    * report_id : BIGINT <<PK>>
+    --
+    * settlement_file_id : BIGINT <<FK>> <<UQ>>
+    * generated_at : DATETIME2
+    * matched_count : INT
+  }
+
+  entity "discrepancies" as discrepancies {
+    * discrepancy_id : BIGINT <<PK>>
+    --
+    * report_id : BIGINT <<FK>>
+    payment_id : BIGINT <<FK>>
+    settlement_record_id : BIGINT <<FK>>
+    * discrepancy_type : VARCHAR(30)
+    details : NVARCHAR(500)
+  }
+}
+
+package "Cross-cutting" {
+
+  entity "audit_log" as audit_log {
+    * audit_id : BIGINT <<PK>>
+    --
+    actor_user_id : BIGINT <<FK>>
+    journal_id : BIGINT <<FK>>
+    * action : VARCHAR(50)
+    * reason : NVARCHAR(255)
+    * target_type : VARCHAR(30)
+    * target_id : VARCHAR(40)
+    * occurred_at : DATETIME2
+  }
+
+  entity "configuration_settings" as configuration_settings {
+    * setting_key : VARCHAR(100) <<PK>>
+    --
+    * setting_value : NVARCHAR(255)
+    * updated_at : DATETIME2
+    updated_by_user_id : BIGINT <<FK>>
+  }
+}
+
+' --- Accounts and Wallet ---
+users ||--o| customer_profiles : "profile (customers)"
+users ||--o| wallets : owns
+wallets |o--o{ ledger_entries : "posted to"
+journal_transactions ||--|{ ledger_entries : contains
+wallets ||--o{ holds : has
+wallets ||--o{ top_ups : "funded by"
+users |o--o{ top_ups : "collects cash (agent)"
+payments ||--o{ refund_requests : "subject of"
+users ||--o{ refund_requests : requests
+users |o--o{ refund_requests : reviews
+payments |o--o{ journal_transactions : "traced to"
+top_ups |o--o{ journal_transactions : "traced to"
+
+' --- Biller Catalog and fees ---
+billers ||--o{ biller_services : offers
+biller_services ||--o{ service_input_fields : requires
+fee_rules ||--o{ biller_services : "charged by"
+billers ||--o{ promotions : "promoted by"
+payments ||--o| commissions : earns
+users ||--o{ commissions : "receives (agent)"
+journal_transactions ||--o| commissions : "posted by"
+
+' --- Payment Processing ---
+users ||--o{ bill_inquiries : requests
+biller_services ||--o{ bill_inquiries : "inquired for"
+bill_inquiries ||--o{ payments : "basis of"
+users ||--o{ payments : initiates
+users |o--o{ payments : "assists (agent)"
+payments ||--o{ payment_events : history
+payments ||--o| holds : reserves
+payments ||--o| daily_limit_reservations : "reserves limit"
+users ||--o{ daily_limit_reservations : "limit used by"
+
+' --- Notifications ---
+payments ||--o{ notifications : triggers
+users ||--o{ notifications : "sent to"
+notification_templates ||--o{ notifications : "rendered from"
+
+' --- Reconciliation ---
+billers ||--o{ settlement_files : provides
+settlement_files ||--o{ settlement_records : lists
+settlement_files ||--o| reconciliation_reports : "reconciled in"
+reconciliation_reports ||--o{ discrepancies : flags
+payments |o--o{ discrepancies : concerns
+settlement_records |o--o{ discrepancies : concerns
+
+' --- Cross-cutting ---
+users |o--o{ audit_log : performs
+journal_transactions |o--o{ audit_log : "audited by"
+users |o--o{ configuration_settings : "updated by"
+
+note right of ledger_entries
+  Source of truth for money.
+  account_category: CustomerWalletLiability,
+  AgentWalletLiability, HeldFunds,
+  BillerPayableClearing, PayLinkFeeRevenue,
+  AgentCommissionPayable, FundingTopUpClearing.
+  direction: D or C. Append-only.
+  Per journal: SUM(D) = SUM(C).
+  Available = wallet liability entries;
+  Held = HeldFunds entries (by wallet_id).
+end note
+
+note right of payments
+  UNIQUE (customer_id, idempotency_key).
+  state: Initiated, FundsHeld, SentToBiller,
+  Completed, Rejected, Failed, Unknown, Refunded.
+  Velocity rule counts rows by created_at.
+end note
+
+note bottom of payment_events
+  UNIQUE (payment_id, external_event_id)
+  where external_event_id IS NOT NULL
+  makes duplicate callbacks idempotent.
+  Unknown-payment status checks (1, 5, 15 min)
+  are logged here as event_type = StatusCheck.
+end note
+
+note bottom of settlement_records
+  payment_reference is not a FK on purpose:
+  a settlement file may list a payment
+  PayLink does not know.
+end note
+
+note bottom of users
+  role: Customer, Agent, Administrator, Support.
+  Customer-only data lives in customer_profiles.
+end note
+@enduml

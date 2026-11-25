@@ -1,0 +1,34 @@
+@startuml
+title PayLink - Payment State Diagram (Student Brief Section 2.5)
+hide empty description
+
+[*] --> Initiated
+
+Initiated --> FundsHeld : fraud checks pass and\nwallet has enough funds
+Initiated --> Rejected : fraud check fails or\nfunds are insufficient
+
+FundsHeld --> SentToBiller : request sent to biller
+
+SentToBiller --> Completed : biller confirms
+SentToBiller --> Failed : biller refuses
+SentToBiller --> Unknown : no answer within timeout
+
+Unknown --> Completed : biller later confirms\n(callback, retry or settlement file)
+Unknown --> Failed : biller later refuses, or\nreconciliation finds no payment
+
+Failed --> Refunded : hold released to the wallet
+
+Completed --> [*]
+Rejected --> [*]
+Refunded --> [*]
+
+note right of Unknown
+  Never refunded automatically:
+  funds stay held until the
+  outcome is known.
+end note
+
+note bottom of Refunded
+  Final states: Completed, Rejected, Refunded
+end note
+@enduml
