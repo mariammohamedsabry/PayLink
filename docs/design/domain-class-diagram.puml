@@ -1,5 +1,6 @@
 @startuml
 title PayLink - Domain Class Diagram (Phase 1)
+scale max 4000 width
 skinparam classAttributeIconSize 0
 hide empty members
 

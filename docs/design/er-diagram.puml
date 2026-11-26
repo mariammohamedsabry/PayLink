@@ -1,5 +1,6 @@
 @startuml
 title PayLink - ER Diagram (Phase 1, SQL Server 2022)
+scale max 4000 width
 hide circle
 skinparam linetype ortho
 skinparam classAttributeIconSize 0
