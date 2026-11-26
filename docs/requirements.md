@@ -805,17 +805,17 @@ The following checklist reflects the Phase 1 deliverables in Section 4 of the St
 - [x] Ambiguities, design decisions, and questions requiring confirmation documented.
 
 **Separate Phase 1 artefacts still required in the repository/submission:**
-- [ ] `/docs/requirements.md` contains this final requirements pack.
-- [ ] PDF export of the requirements pack is prepared and matches the Markdown version.
-- [ ] `/docs/design/` contains editable PlantUML or Mermaid source (not screenshots) for the use-case diagram, domain class diagram, pay-a-bill sequence diagram, refund-a-failed-payment sequence diagram, payment state diagram, and ER diagram.
-- [ ] The payment state diagram follows Section 2.5 of the Student Brief exactly.
-- [ ] The full design includes a relational database model with at least 10 tables and migrations planned/stored as required for the implementation phase.
-- [ ] Repository guidance documents the branch strategy and a repeatable validation process before changes are merged.
-- [ ] Dockerfile and Docker Compose start an empty application and relational database for Phase 1.
-- [ ] GitHub Actions builds, lints, and runs at least one test on every push.
-- [ ] `/docs/prompt-log.md` contains at least five honest entries using the exact required columns: `Date`, `Author`, `Stage`, `Tool and model`, `Prompt`, `Summary of answer`, and `Verdict`.
-- [ ] The prompt log documents at least two cases where the first AI answer was wrong or incomplete and the prompt was improved.
-- [ ] The repository can be cloned, `docker compose up` starts the application, and the CI pipeline passes on the `phase-1` tag.
+- [x] `/docs/requirements.md` contains this final requirements pack.
+- [x] PDF export of the requirements pack is prepared and matches the Markdown version.
+- [x] `/docs/design/` contains editable PlantUML or Mermaid source (not screenshots) for the use-case diagram, domain class diagram, pay-a-bill sequence diagram, refund-a-failed-payment sequence diagram, payment state diagram, and ER diagram.
+- [x] The payment state diagram follows Section 2.5 of the Student Brief exactly.
+- [x] The full design includes a relational database model with at least 10 tables and migrations planned/stored as required for the implementation phase.
+- [x] Repository guidance documents the branch strategy and a repeatable validation process before changes are merged.
+- [x] Dockerfile and Docker Compose start an empty application and relational database for Phase 1.
+- [x] GitHub Actions builds, lints, and runs at least one test on every push.
+- [x] `/docs/prompt-log.md` contains at least five honest entries using the exact required columns: `Date`, `Author`, `Stage`, `Tool and model`, `Prompt`, `Summary of answer`, and `Verdict`.
+- [x] The prompt log documents at least two cases where the first AI answer was wrong or incomplete and the prompt was improved.
+- [x] The repository can be cloned, `docker compose up` starts the application, and the CI pipeline passes on the `phase-1` tag.
 
 ---
 
