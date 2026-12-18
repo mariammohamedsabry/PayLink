@@ -23,10 +23,21 @@ public class TopUp
     public long TopUpId { get; private set; }
     public long WalletId { get; private set; }
     public long? AgentUserId { get; private set; }
+    public long JournalTransactionId { get; private set; }
     public decimal Amount { get; private set; }
     public TopUpMethod Method { get; private set; }
     public TopUpStatus Status { get; private set; }
     public DateTime RequestedAt { get; private set; }
+
+    public void LinkToJournal(long journalTransactionId)
+    {
+        if (journalTransactionId <= 0)
+            throw new ArgumentOutOfRangeException(nameof(journalTransactionId));
+        if (JournalTransactionId != 0)
+            throw new InvalidOperationException("A top-up can only be linked to one journal transaction.");
+
+        JournalTransactionId = journalTransactionId;
+    }
 
     public void Accept() => Status = TopUpStatus.Accepted;
     public void Decline() => Status = TopUpStatus.Declined;

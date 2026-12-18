@@ -63,8 +63,13 @@ public sealed class AccountsWalletRepository(PayLinkDbContext dbContext) : IAcco
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        dbContext.TopUps.Add(topUp);
+        // Persist the journal first to obtain its database-generated ID.
+        // Both saves remain inside the same transaction, so neither can commit alone.
         dbContext.JournalTransactions.Add(journal);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        topUp.LinkToJournal(journal.JournalTransactionId);
+        dbContext.TopUps.Add(topUp);
         await dbContext.SaveChangesAsync(cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);

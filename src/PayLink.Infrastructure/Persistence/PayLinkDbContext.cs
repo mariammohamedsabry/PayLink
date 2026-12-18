@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using PayLink.Domain.Accounts;
 using PayLink.Domain.Wallet;
+using PayLink.Domain.Billers;
 
 namespace PayLink.Infrastructure.Persistence;
 
@@ -15,6 +16,9 @@ public class PayLinkDbContext : DbContext
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
     public DbSet<Hold> Holds => Set<Hold>();
     public DbSet<TopUp> TopUps => Set<TopUp>();
+    public DbSet<Biller> Billers => Set<Biller>();
+    public DbSet<BillerServiceItem> BillerServices => Set<BillerServiceItem>();
+    public DbSet<ServiceInputField> ServiceInputFields => Set<ServiceInputField>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -65,8 +69,14 @@ public class PayLinkDbContext : DbContext
             entity.Property(x => x.Type).HasColumnName("transaction_type").HasConversion<string>().HasMaxLength(30).IsRequired();
             entity.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(255).IsRequired();
             entity.Property(x => x.PostedAt).HasColumnName("posted_at").IsRequired();
-            entity.HasMany<LedgerEntry>("_entries").WithOne().HasForeignKey(x => x.JournalTransactionId).OnDelete(DeleteBehavior.Restrict);
-            entity.Navigation("_entries").UsePropertyAccessMode(PropertyAccessMode.Field);
+            entity.HasMany(x => x.Entries)
+    .WithOne()
+    .HasForeignKey(x => x.JournalTransactionId)
+    .OnDelete(DeleteBehavior.Restrict);
+
+            entity.Navigation(x => x.Entries)
+                .HasField("_entries")
+                .UsePropertyAccessMode(PropertyAccessMode.Field);
         });
 
         modelBuilder.Entity<LedgerEntry>(entity =>
@@ -110,8 +120,83 @@ public class PayLinkDbContext : DbContext
             entity.Property(x => x.Method).HasColumnName("method").HasConversion<string>().HasMaxLength(20).IsRequired();
             entity.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(15).IsRequired();
             entity.Property(x => x.RequestedAt).HasColumnName("requested_at").IsRequired();
+            entity.Property(x => x.JournalTransactionId).HasColumnName("journal_id").IsRequired();
+            entity.HasIndex(x => x.JournalTransactionId).IsUnique();
             entity.HasOne<Wallet>().WithMany().HasForeignKey(x => x.WalletId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<User>().WithMany().HasForeignKey(x => x.AgentUserId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<JournalTransaction>().WithOne().HasForeignKey<TopUp>(x => x.JournalTransactionId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
+
+        modelBuilder.Entity<Biller>(entity =>
+        {
+            entity.ToTable("billers");
+            entity.HasKey(x => x.BillerId);
+            entity.Property(x => x.BillerId).HasColumnName("biller_id");
+            entity.Property(x => x.Code).HasColumnName("code").HasMaxLength(30).IsRequired();
+            entity.HasIndex(x => x.Code).IsUnique();
+            entity.Property(x => x.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+            entity.Property(x => x.Description).HasColumnName("description").HasMaxLength(500);
+            entity.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
+            entity.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
+            entity.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+        });
+
+        modelBuilder.Entity<BillerServiceItem>(entity =>
+        {
+            entity.ToTable("biller_services", table => table.HasCheckConstraint("CK_biller_services_amount_range", "[minimum_amount] >= 5 AND [maximum_amount] <= 10000 AND [minimum_amount] <= [maximum_amount]"));
+            entity.HasKey(x => x.BillerServiceId);
+            entity.Property(x => x.BillerServiceId).HasColumnName("biller_service_id");
+            entity.Property(x => x.BillerId).HasColumnName("biller_id").IsRequired();
+            entity.HasIndex(x => new { x.BillerId, x.Code }).IsUnique();
+            entity.Property(x => x.Code).HasColumnName("code").HasMaxLength(30).IsRequired();
+            entity.Property(x => x.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+            entity.Property(x => x.MinimumAmount).HasColumnName("minimum_amount").HasPrecision(18, 2).IsRequired();
+            entity.Property(x => x.MaximumAmount).HasColumnName("maximum_amount").HasPrecision(18, 2).IsRequired();
+            entity.Property(x => x.Currency).HasColumnName("currency").HasColumnType("char(3)").IsRequired();
+            entity.Property(x => x.InquiryMode).HasColumnName("inquiry_mode").HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
+            entity.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
+            entity.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            entity.HasOne<Biller>().WithMany().HasForeignKey(x => x.BillerId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ServiceInputField>(entity =>
+        {
+            entity.ToTable("service_input_fields", table => table.HasCheckConstraint("CK_service_input_fields_length", "([min_length] IS NULL OR [min_length] >= 0) AND ([max_length] IS NULL OR [max_length] > 0) AND ([min_length] IS NULL OR [max_length] IS NULL OR [min_length] <= [max_length])"));
+            entity.HasKey(x => x.ServiceInputFieldId);
+            entity.Property(x => x.ServiceInputFieldId).HasColumnName("service_input_field_id");
+            entity.Property(x => x.BillerServiceId).HasColumnName("biller_service_id").IsRequired();
+            entity.Property(x => x.Name).HasColumnName("name").HasMaxLength(50).IsRequired();
+            entity.HasIndex(x => new { x.BillerServiceId, x.Name }).IsUnique();
+            entity.Property(x => x.Label).HasColumnName("label").HasMaxLength(100).IsRequired();
+            entity.Property(x => x.FieldType).HasColumnName("field_type").HasConversion<string>().HasMaxLength(10).IsRequired();
+            entity.Property(x => x.IsRequired).HasColumnName("is_required").IsRequired();
+            entity.Property(x => x.DisplayOrder).HasColumnName("display_order").IsRequired();
+            entity.Property(x => x.MinLength).HasColumnName("min_length");
+            entity.Property(x => x.MaxLength).HasColumnName("max_length");
+            entity.Property(x => x.ValidationPattern).HasColumnName("validation_pattern").HasMaxLength(250);
+            entity.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
+            entity.HasOne<BillerServiceItem>().WithMany().HasForeignKey(x => x.BillerServiceId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+
+        // Initial catalogue records required by the project brief. Provider connectivity is added in Biller Integration.
+        var catalogueSeedTime = new DateTime(2026, 12, 18, 0, 0, 0, DateTimeKind.Utc);
+        modelBuilder.Entity<Biller>().HasData(
+            new { BillerId = 1L, Code = "ELECTROCO", Name = "ElectroCo", Description = "Electricity bills", IsActive = true, CreatedAt = catalogueSeedTime, UpdatedAt = (DateTime?)null },
+            new { BillerId = 2L, Code = "AQUACO", Name = "AquaCo", Description = "Water bills", IsActive = true, CreatedAt = catalogueSeedTime, UpdatedAt = (DateTime?)null },
+            new { BillerId = 3L, Code = "TOPUPNET", Name = "TopUpNet", Description = "Mobile top-up", IsActive = true, CreatedAt = catalogueSeedTime, UpdatedAt = (DateTime?)null });
+
+        modelBuilder.Entity<BillerServiceItem>().HasData(
+            new { BillerServiceId = 1L, BillerId = 1L, Code = "ELECTRICITY", Name = "Electricity", MinimumAmount = 5m, MaximumAmount = 10000m, Currency = "EGP", InquiryMode = InquiryMode.Live, IsActive = true, CreatedAt = catalogueSeedTime, UpdatedAt = (DateTime?)null },
+            new { BillerServiceId = 2L, BillerId = 2L, Code = "WATER", Name = "Water", MinimumAmount = 5m, MaximumAmount = 10000m, Currency = "EGP", InquiryMode = InquiryMode.Live, IsActive = true, CreatedAt = catalogueSeedTime, UpdatedAt = (DateTime?)null },
+            new { BillerServiceId = 3L, BillerId = 3L, Code = "MOBILE_TOPUP", Name = "Mobile Top-up", MinimumAmount = 5m, MaximumAmount = 10000m, Currency = "EGP", InquiryMode = InquiryMode.LocalQuote, IsActive = true, CreatedAt = catalogueSeedTime, UpdatedAt = (DateTime?)null });
+
+        modelBuilder.Entity<ServiceInputField>().HasData(
+            new { ServiceInputFieldId = 1L, BillerServiceId = 1L, Name = "meter_number", Label = "Meter Number", FieldType = InputFieldType.Text, IsRequired = true, DisplayOrder = 1, MinLength = (int?)6, MaxLength = (int?)20, ValidationPattern = (string?)null, IsActive = true },
+            new { ServiceInputFieldId = 2L, BillerServiceId = 2L, Name = "account_number", Label = "Water Account Number", FieldType = InputFieldType.Text, IsRequired = true, DisplayOrder = 1, MinLength = (int?)6, MaxLength = (int?)20, ValidationPattern = (string?)null, IsActive = true },
+            new { ServiceInputFieldId = 3L, BillerServiceId = 3L, Name = "phone_number", Label = "Mobile Number", FieldType = InputFieldType.Text, IsRequired = true, DisplayOrder = 1, MinLength = (int?)11, MaxLength = (int?)15, ValidationPattern = (string?)null, IsActive = true });
+
     }
 }
