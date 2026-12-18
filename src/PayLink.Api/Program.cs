@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using PayLink.Infrastructure;
 using PayLink.Infrastructure.Persistence;
+using PayLink.Api.Endpoints;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -15,6 +16,8 @@ using (var scope = app.Services.CreateScope())
 {
     scope.ServiceProvider.GetRequiredService<PayLinkDbContext>().Database.Migrate();
 }
+
+app.MapBillerCatalogEndpoints();
 
 app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
 
