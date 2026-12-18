@@ -19,5 +19,5 @@ Run these locally:
 ```bash
 dotnet format PayLink.slnx          # fixes formatting
 dotnet test PayLink.slnx            # all tests pass
-docker compose up --build           # the app starts, http://localhost:8080/health answers
+docker compose up --build           # needs .env (copy .env.example); /health and /health/db answer on http://localhost:8080
 ```
