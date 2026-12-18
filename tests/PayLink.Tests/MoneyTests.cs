@@ -1,4 +1,4 @@
-using PayLink.Api.Common;
+using PayLink.Domain.Common;
 
 namespace PayLink.Tests;
 

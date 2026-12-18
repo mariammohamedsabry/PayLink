@@ -1,4 +1,4 @@
-namespace PayLink.Api.Common;
+namespace PayLink.Domain.Common;
 
 // AD-02: money uses decimal and is rounded to 2 places, midpoint away from zero.
 public static class Money

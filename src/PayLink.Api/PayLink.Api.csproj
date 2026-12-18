@@ -6,4 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="../PayLink.Application/PayLink.Application.csproj" />
+    <ProjectReference Include="../PayLink.Infrastructure/PayLink.Infrastructure.csproj" />
+  </ItemGroup>
+
 </Project>
