@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using PayLink.Infrastructure;
+using PayLink.Infrastructure.Billers;
 using PayLink.Infrastructure.Persistence;
+using System.Text.Json.Serialization;
+using PayLink.Api;
 using PayLink.Api.Endpoints;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -8,6 +11,19 @@ var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("PayLink")
     ?? throw new InvalidOperationException("Connection string 'PayLink' is not configured. Set ConnectionStrings__PayLink.");
 builder.Services.AddInfrastructure(connectionString);
+
+// Biller integrations (adapters). Defaults match a local run; docker compose overrides them with Billers__* variables.
+builder.Services.AddBillerGateways(new BillerEndpoints(
+    builder.Configuration["Billers:ElectroCo:BaseUrl"] ?? "http://localhost:5100",
+    builder.Configuration["Billers:AquaCo:BaseUrl"] ?? "http://localhost:5100",
+    builder.Configuration["Billers:TopUpNet:BaseUrl"] ?? "http://localhost:5100",
+    builder.Configuration["Billers:TopUpNet:CallbackUrl"] ?? "http://localhost:8080/api/callbacks/topupnet"));
+
+builder.Services.AddPaymentProcessing(builder.Configuration);
+
+// Enums travel as readable text ("Live", "AgentCash") instead of numbers.
+builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
@@ -18,6 +34,10 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.MapBillerCatalogEndpoints();
+app.MapAccountEndpoints();
+app.MapPaymentEndpoints();
+app.MapCallbackEndpoints();
+app.MapDocsEndpoints();
 
 app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
 

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using PayLink.Domain.Accounts;
 using PayLink.Domain.Wallet;
 using PayLink.Domain.Billers;
+using PayLink.Domain.Payments;
 
 namespace PayLink.Infrastructure.Persistence;
 
@@ -19,6 +20,8 @@ public class PayLinkDbContext : DbContext
     public DbSet<Biller> Billers => Set<Biller>();
     public DbSet<BillerServiceItem> BillerServices => Set<BillerServiceItem>();
     public DbSet<ServiceInputField> ServiceInputFields => Set<ServiceInputField>();
+    public DbSet<Payment> Payments => Set<Payment>();
+    public DbSet<PaymentStatusChange> PaymentStatusChanges => Set<PaymentStatusChange>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -180,6 +183,61 @@ public class PayLinkDbContext : DbContext
             entity.HasOne<BillerServiceItem>().WithMany().HasForeignKey(x => x.BillerServiceId).OnDelete(DeleteBehavior.Restrict);
         });
 
+
+        modelBuilder.Entity<Payment>(entity =>
+        {
+            entity.ToTable("payments", table =>
+            {
+                table.HasCheckConstraint("CK_payments_amounts", "[bill_amount] > 0 AND [fee_amount] >= 0");
+            });
+            entity.HasKey(x => x.PaymentId);
+            entity.Property(x => x.PaymentId).HasColumnName("payment_id");
+            entity.Property(x => x.Reference).HasColumnName("reference").HasMaxLength(30).IsRequired();
+            entity.HasIndex(x => x.Reference).IsUnique();
+            entity.Property(x => x.CustomerUserId).HasColumnName("customer_user_id").IsRequired();
+            entity.Property(x => x.WalletId).HasColumnName("wallet_id").IsRequired();
+            entity.Property(x => x.BillerCode).HasColumnName("biller_code").HasMaxLength(30).IsRequired();
+            entity.Property(x => x.ServiceCode).HasColumnName("service_code").HasMaxLength(30).IsRequired();
+            entity.Property(x => x.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(100).IsRequired();
+            // Idempotency (hard case 1): the database itself refuses a second payment with the same key for one customer.
+            entity.HasIndex(x => new { x.CustomerUserId, x.IdempotencyKey }).IsUnique();
+            entity.Property(x => x.BillAmount).HasColumnName("bill_amount").HasPrecision(18, 2).IsRequired();
+            entity.Property(x => x.FeeAmount).HasColumnName("fee_amount").HasPrecision(18, 2).IsRequired();
+            entity.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.HasIndex(x => x.Status);
+            entity.Property(x => x.FailureReason).HasColumnName("failure_reason").HasMaxLength(255);
+            entity.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
+            entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
+            entity.HasOne<User>().WithMany().HasForeignKey(x => x.CustomerUserId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Wallet>().WithMany().HasForeignKey(x => x.WalletId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(x => x.History)
+                .WithOne()
+                .HasForeignKey(x => x.PaymentId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.Navigation(x => x.History)
+                .HasField("_history")
+                .UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+
+        modelBuilder.Entity<PaymentStatusChange>(entity =>
+        {
+            entity.ToTable("payment_status_changes");
+            entity.HasKey(x => x.PaymentStatusChangeId);
+            entity.Property(x => x.PaymentStatusChangeId).HasColumnName("status_change_id");
+            entity.Property(x => x.PaymentId).HasColumnName("payment_id").IsRequired();
+            entity.HasIndex(x => x.PaymentId);
+            entity.Property(x => x.From).HasColumnName("from_status").HasConversion<string>().HasMaxLength(20);
+            entity.Property(x => x.To).HasColumnName("to_status").HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(255);
+            entity.Property(x => x.ChangedAt).HasColumnName("changed_at").IsRequired();
+        });
+
+        // A hold belongs to exactly one payment (the unique index on holds.payment_id already exists).
+        modelBuilder.Entity<Hold>()
+            .HasOne<Payment>()
+            .WithOne()
+            .HasForeignKey<Hold>(x => x.PaymentId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         // Initial catalogue records required by the project brief. Provider connectivity is added in Biller Integration.
         var catalogueSeedTime = new DateTime(2026, 12, 18, 0, 0, 0, DateTimeKind.Utc);

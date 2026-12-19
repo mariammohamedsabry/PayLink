@@ -46,6 +46,19 @@ public class JournalTransaction
         return journal;
     }
 
+    // Hold becomes a final charge: held funds are consumed, the biller is owed the bill amount, PayLink earns the fee.
+    public static JournalTransaction CreatePaymentCompletion(long walletId, decimal billAmount, decimal feeAmount, string reason)
+    {
+        ValidateWalletAndAmount(walletId, billAmount);
+        if (feeAmount < 0 || decimal.Round(feeAmount, 2, MidpointRounding.AwayFromZero) != feeAmount)
+            throw new ArgumentException("Fee must be zero or positive with at most two decimal places.", nameof(feeAmount));
+        var journal = new JournalTransaction(JournalType.PaymentCompletion, reason);
+        journal.Add(walletId, AccountCategory.HeldFunds, LedgerDirection.Debit, billAmount + feeAmount);
+        journal.Add(null, AccountCategory.BillerPayableClearing, LedgerDirection.Credit, billAmount);
+        if (feeAmount > 0) journal.Add(null, AccountCategory.PayLinkFeeRevenue, LedgerDirection.Credit, feeAmount);
+        return journal;
+    }
+
     public bool IsBalanced() =>
         _entries.Where(e => e.Direction == LedgerDirection.Debit).Sum(e => e.Amount) ==
         _entries.Where(e => e.Direction == LedgerDirection.Credit).Sum(e => e.Amount);
