@@ -94,7 +94,7 @@ public static class BillerCatalogEndpoints
         return app;
     }
 
-    private static IResult? CheckAdmin(HttpContext context, IConfiguration configuration)
+    internal static IResult? CheckAdmin(HttpContext context, IConfiguration configuration)
     {
         var configuredKey = configuration["BillerCatalog:AdminApiKey"];
         if (string.IsNullOrWhiteSpace(configuredKey))

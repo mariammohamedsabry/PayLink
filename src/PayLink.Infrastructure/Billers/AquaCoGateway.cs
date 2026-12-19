@@ -33,4 +33,23 @@ public sealed class AquaCoGateway(HttpClient http) : IBillerGateway
             ? new BillerPaymentResponse(BillerOutcome.Confirmed)
             : new BillerPaymentResponse(BillerOutcome.Refused, code, message ?? "AquaCo refused the payment.");
     }
+
+    public async Task<BillerInquiryResponse> InquireAsync(BillerInquiryRequest request, CancellationToken cancellationToken)
+    {
+        if (!request.Inputs.TryGetValue("account_number", out var account) || string.IsNullOrWhiteSpace(account))
+            return new BillerInquiryResponse(false, ErrorCode: "MISSING_INPUT", Message: "The water account number is required.");
+
+        var xml = new XDocument(new XElement("InquiryRequest", new XElement("Account", account))).ToString();
+        using var content = new StringContent(xml, Encoding.UTF8, "text/xml");
+        using var response = await http.PostAsync("aquaco/inquiry", content, cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        var root = XDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken)).Root;
+        var code = root?.Element("Code")?.Value ?? throw new InvalidOperationException("AquaCo answered without a result code.");
+        if (code != "00")
+            return new BillerInquiryResponse(false, ErrorCode: code, Message: root?.Element("Message")?.Value ?? "AquaCo has no bill for this account.");
+
+        var due = decimal.Parse(root!.Element("AmountDue")!.Value, NumberStyles.Number, CultureInfo.InvariantCulture);
+        return new BillerInquiryResponse(true, due);
+    }
 }

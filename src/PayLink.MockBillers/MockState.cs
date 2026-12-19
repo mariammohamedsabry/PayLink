@@ -45,4 +45,9 @@ public sealed class MockState
 
     // AquaCo rejects a payment above the bill amount. Every account owes 250.00 unless changed here.
     public decimal AquaBillDue(string account) => 250.00m;
+
+    // ElectroCo bills are made up from the meter number so tests can predict them. Meters starting with 000 have no bill.
+    public static bool ElectroHasBill(string meter) => meter.Length > 0 && !meter.StartsWith("000", StringComparison.Ordinal);
+
+    public static decimal ElectroBillDue(string meter) => 100m + meter.Where(char.IsAsciiDigit).Sum(c => c - '0') * 37 % 900;
 }

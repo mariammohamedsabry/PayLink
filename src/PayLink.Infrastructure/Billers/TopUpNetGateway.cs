@@ -29,5 +29,9 @@ public sealed class TopUpNetGateway(HttpClient http, string callbackUrl) : IBill
         return new BillerPaymentResponse(BillerOutcome.Accepted);
     }
 
+    // Mobile top-ups have no bill to look up: PayLink quotes the fee locally.
+    public Task<BillerInquiryResponse> InquireAsync(BillerInquiryRequest request, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("TopUpNet has no live inquiry.");
+
     private sealed record TopUpNetError(string? ErrorCode, string? Message);
 }

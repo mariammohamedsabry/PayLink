@@ -34,6 +34,13 @@ public sealed class PaymentRepository(PayLinkDbContext dbContext) : IPaymentRepo
             .Include(p => p.History)
             .SingleOrDefaultAsync(p => p.Reference == reference, cancellationToken);
 
+    public async Task<IReadOnlyList<Payment>> ListByCustomerAsync(long customerUserId, CancellationToken cancellationToken) =>
+        await dbContext.Payments
+            .AsNoTracking()
+            .Where(p => p.CustomerUserId == customerUserId)
+            .OrderByDescending(p => p.PaymentId)
+            .ToListAsync(cancellationToken);
+
     public Task SaveAsync(Payment payment, CancellationToken cancellationToken) =>
         dbContext.SaveChangesAsync(cancellationToken);
 

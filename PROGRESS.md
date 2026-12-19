@@ -11,8 +11,9 @@
 
 - **Step 2 (this drop):** `payments` and `payment_status_changes` tables (EF mapping), unique index on (customer, idempotency key), FK holds -> payments, `PaymentRepository`, `PaymentLedger` (wallet row lock + atomic hold), DI registration. Migration: `AddPayments`.
 - **Step 3 (this drop):** `PayLink.MockBillers` (ElectroCo JSON, AquaCo XML, TopUpNet async + callback; each can be told to fail via `/admin/{biller}/mode`), three adapters in `Infrastructure/Billers`, gateway tests, compose service `mock-billers`, API wiring. Hard cases 2, 3, 6 verified over real HTTP.
+- **Step 4 (this drop):** customer API: register, wallet, history, top-up, bill inquiry (live + local quote), pay with `Idempotency-Key`, payment list/detail, support lookup, TopUpNet callback (shared secret), upgrade to verified, OpenAPI at `/openapi/v1.json` + Swagger UI at `/docs`. `CustomerPaymentService` validates inputs and limits from the biller catalog. Fees and limits come from `appsettings.json`. `PaymentService` now resolves the biller integration before holding money.
 
 ## Next
-4. Payment endpoints (inquiry, pay, get by reference, TopUpNet callback) + wallet/account endpoints (20 total) + OpenAPI.
+4b. API integration tests on SQL Server (WebApplicationFactory) once CI has a database service.
 5. Notifications (Observer, retry, hard case 5), Fraud chain (daily limit, velocity), Reconciliation (hard case 7), agent commission.
 6. CI: coverage + images + deploy; ADRs; ElectroCo v2 change; report; demo.

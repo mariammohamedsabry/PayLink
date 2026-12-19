@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using PayLink.Infrastructure;
 using PayLink.Infrastructure.Billers;
 using PayLink.Infrastructure.Persistence;
+using System.Text.Json.Serialization;
+using PayLink.Api;
 using PayLink.Api.Endpoints;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -17,6 +19,12 @@ builder.Services.AddBillerGateways(new BillerEndpoints(
     builder.Configuration["Billers:TopUpNet:BaseUrl"] ?? "http://localhost:5100",
     builder.Configuration["Billers:TopUpNet:CallbackUrl"] ?? "http://localhost:8080/api/callbacks/topupnet"));
 
+builder.Services.AddPaymentProcessing(builder.Configuration);
+
+// Enums travel as readable text ("Live", "AgentCash") instead of numbers.
+builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddOpenApi();
+
 var app = builder.Build();
 
 // Applies stored migrations on startup; on a fresh server it also creates the database.
@@ -26,6 +34,10 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.MapBillerCatalogEndpoints();
+app.MapAccountEndpoints();
+app.MapPaymentEndpoints();
+app.MapCallbackEndpoints();
+app.MapDocsEndpoints();
 
 app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
 

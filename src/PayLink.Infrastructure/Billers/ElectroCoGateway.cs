@@ -31,5 +31,22 @@ public sealed class ElectroCoGateway(HttpClient http) : IBillerGateway
         return new BillerPaymentResponse(BillerOutcome.Confirmed);
     }
 
+    public async Task<BillerInquiryResponse> InquireAsync(BillerInquiryRequest request, CancellationToken cancellationToken)
+    {
+        if (!request.Inputs.TryGetValue("meter_number", out var meterNumber) || string.IsNullOrWhiteSpace(meterNumber))
+            return new BillerInquiryResponse(false, ErrorCode: "MISSING_INPUT", Message: "The meter number is required.");
+
+        using var response = await http.GetAsync($"electroco/bills/{Uri.EscapeDataString(meterNumber)}", cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return new BillerInquiryResponse(false, ErrorCode: "EL-404", Message: "No bill was found for this meter number.");
+
+        response.EnsureSuccessStatusCode();
+        var bill = await response.Content.ReadFromJsonAsync<ElectroCoBill>(cancellationToken)
+            ?? throw new InvalidOperationException("ElectroCo answered with an empty bill.");
+        return new BillerInquiryResponse(true, bill.AmountDue);
+    }
+
     private sealed record ElectroCoError(string? ErrorCode, string? Message);
+
+    private sealed record ElectroCoBill(string? MeterNumber, decimal AmountDue);
 }

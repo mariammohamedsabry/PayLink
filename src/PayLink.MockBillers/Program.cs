@@ -11,6 +11,7 @@ using PayLink.MockBillers;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<MockState>();
 builder.Services.AddHttpClient();
+var callbackSecret = builder.Configuration["CallbackSecret"] ?? "dev-callback-secret";
 
 var app = builder.Build();
 
@@ -41,6 +42,15 @@ foreach (var name in MockState.Billers)
 }
 
 // ---------- ElectroCo ----------
+app.MapGet("/electroco/bills/{meter}", (string meter, MockState state) =>
+{
+    var behaviour = state.Get("electroco");
+    if (behaviour.Mode == "down") return Results.StatusCode(StatusCodes.Status500InternalServerError);
+    return MockState.ElectroHasBill(meter)
+        ? Results.Ok(new { meterNumber = meter, amountDue = MockState.ElectroBillDue(meter) })
+        : Results.NotFound(new { errorCode = "EL-404", message = "Meter number not found" });
+});
+
 app.MapPost("/electroco/payments", async (ElectroPaymentRequest request, MockState state) =>
 {
     var behaviour = state.Get("electroco");
@@ -59,6 +69,17 @@ app.MapPost("/electroco/payments", async (ElectroPaymentRequest request, MockSta
 });
 
 // ---------- AquaCo ----------
+app.MapPost("/aquaco/inquiry", async (HttpRequest http, MockState state) =>
+{
+    if (state.Get("aquaco").Mode == "down") return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    var document = await XDocument.LoadAsync(http.Body, LoadOptions.None, http.HttpContext.RequestAborted);
+    var account = document.Root?.Element("Account")?.Value ?? "";
+    var xml = new XDocument(new XElement("InquiryResponse",
+        new XElement("Code", "00"),
+        new XElement("AmountDue", state.AquaBillDue(account).ToString("F2", CultureInfo.InvariantCulture)))).ToString();
+    return Results.Content(xml, "text/xml");
+});
+
 app.MapPost("/aquaco/payments", async (HttpRequest http, MockState state) =>
 {
     var behaviour = state.Get("aquaco");
@@ -109,7 +130,12 @@ app.MapPost("/topupnet/topups", (TopUpRequest request, MockState state, IHttpCli
         var client = httpClients.CreateClient();
         for (var i = 0; i < attempts; i++)
         {
-            try { await client.PostAsJsonAsync(request.CallbackUrl, callback); }
+            try
+            {
+                using var message = new HttpRequestMessage(HttpMethod.Post, request.CallbackUrl) { Content = JsonContent.Create(callback) };
+                message.Headers.Add("X-Callback-Secret", callbackSecret);
+                await client.SendAsync(message);
+            }
             catch (Exception) { /* PayLink may be down; a real biller would retry later */ }
         }
     });

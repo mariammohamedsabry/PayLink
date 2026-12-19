@@ -129,6 +129,47 @@ public class BillerGatewayTests
         Assert.Equal("TN-12", response.ErrorCode);
     }
 
+    // ---------- Inquiry (FR-8) ----------
+
+    [Fact]
+    public async Task ElectroCo_Inquiry_ReturnsTheAmountDue()
+    {
+        var handler = new StubHandler(HttpStatusCode.OK, """{"meterNumber":"1234567","amountDue":236.00}""");
+
+        var response = await new ElectroCoGateway(Client(handler)).InquireAsync(new BillerInquiryRequest("S", new Dictionary<string, string> { ["meter_number"] = "1234567" }), default);
+
+        Assert.True(response.Found);
+        Assert.Equal(236m, response.AmountDue);
+        Assert.Equal("/electroco/bills/1234567", handler.RequestPath);
+    }
+
+    [Fact]
+    public async Task ElectroCo_Inquiry_WhenNoBill_IsNotFoundRatherThanAnError()
+    {
+        var handler = new StubHandler(HttpStatusCode.NotFound, """{"errorCode":"EL-404"}""");
+
+        var response = await new ElectroCoGateway(Client(handler)).InquireAsync(new BillerInquiryRequest("S", new Dictionary<string, string> { ["meter_number"] = "0001234" }), default);
+
+        Assert.False(response.Found);
+    }
+
+    [Fact]
+    public async Task AquaCo_Inquiry_ReadsTheAmountDueFromXml()
+    {
+        var handler = new StubHandler(HttpStatusCode.OK, "<InquiryResponse><Code>00</Code><AmountDue>250.00</AmountDue></InquiryResponse>", "text/xml");
+
+        var response = await new AquaCoGateway(Client(handler)).InquireAsync(new BillerInquiryRequest("S", new Dictionary<string, string> { ["account_number"] = "998877" }), default);
+
+        Assert.True(response.Found);
+        Assert.Equal(250m, response.AmountDue);
+        Assert.Contains("<Account>998877</Account>", handler.RequestBody);
+    }
+
+    [Fact]
+    public async Task TopUpNet_Inquiry_IsNotSupported() =>
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            new TopUpNetGateway(Client(new StubHandler(HttpStatusCode.OK, "{}")), "http://x").InquireAsync(new BillerInquiryRequest("S", new Dictionary<string, string>()), default));
+
     // ---------- Factory (hard case 8: a new biller is only a new adapter) ----------
 
     [Fact]
