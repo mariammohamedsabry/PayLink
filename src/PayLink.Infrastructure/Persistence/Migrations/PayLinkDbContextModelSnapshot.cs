@@ -392,6 +392,72 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PayLink.Domain.Notifications.Notification", b =>
+                {
+                    b.Property<long>("NotificationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("notification_id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("NotificationId"));
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int")
+                        .HasColumnName("attempts");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasColumnName("channel");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("last_error");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("message");
+
+                    b.Property<DateTime?>("NextAttemptAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<string>("PaymentReference")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("payment_reference");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("nvarchar(15)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("NotificationId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("Status", "NextAttemptAt");
+
+                    b.ToTable("notifications", (string)null);
+                });
+
             modelBuilder.Entity("PayLink.Domain.Payments.Payment", b =>
                 {
                     b.Property<long>("PaymentId")
@@ -400,6 +466,10 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .HasColumnName("payment_id");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("PaymentId"));
+
+                    b.Property<long?>("AgentUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("agent_user_id");
 
                     b.Property<decimal>("BillAmount")
                         .HasPrecision(18, 2)
@@ -463,6 +533,8 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .HasColumnName("wallet_id");
 
                     b.HasKey("PaymentId");
+
+                    b.HasIndex("AgentUserId");
 
                     b.HasIndex("Reference")
                         .IsUnique();
@@ -749,8 +821,22 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PayLink.Domain.Notifications.Notification", b =>
+                {
+                    b.HasOne("PayLink.Domain.Accounts.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PayLink.Domain.Payments.Payment", b =>
                 {
+                    b.HasOne("PayLink.Domain.Accounts.User", null)
+                        .WithMany()
+                        .HasForeignKey("AgentUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("PayLink.Domain.Accounts.User", null)
                         .WithMany()
                         .HasForeignKey("CustomerUserId")
