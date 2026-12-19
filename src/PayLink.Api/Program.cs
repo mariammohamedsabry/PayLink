@@ -37,6 +37,7 @@ app.MapBillerCatalogEndpoints();
 app.MapAccountEndpoints();
 app.MapPaymentEndpoints();
 app.MapCallbackEndpoints();
+app.MapNotificationEndpoints();
 app.MapDocsEndpoints();
 
 app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));

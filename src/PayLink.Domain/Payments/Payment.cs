@@ -9,8 +9,9 @@ public class Payment
     private Payment() { } // For Entity Framework Core.
 
     private Payment(long customerUserId, long walletId, string billerCode, string serviceCode,
-        string idempotencyKey, decimal billAmount, decimal feeAmount)
+        string idempotencyKey, decimal billAmount, decimal feeAmount, long? agentUserId)
     {
+        AgentUserId = agentUserId;
         CustomerUserId = customerUserId;
         WalletId = walletId;
         BillerCode = billerCode;
@@ -31,6 +32,7 @@ public class Payment
     public string BillerCode { get; private set; } = null!;
     public string ServiceCode { get; private set; } = null!;
     public string IdempotencyKey { get; private set; } = null!;
+    public long? AgentUserId { get; private set; }
     public decimal BillAmount { get; private set; }
     public decimal FeeAmount { get; private set; }
     public decimal TotalAmount => BillAmount + FeeAmount;
@@ -41,8 +43,9 @@ public class Payment
     public IReadOnlyCollection<PaymentStatusChange> History => _history.AsReadOnly();
 
     public static Payment Create(long customerUserId, long walletId, string billerCode, string serviceCode,
-        string idempotencyKey, decimal billAmount, decimal feeAmount)
+        string idempotencyKey, decimal billAmount, decimal feeAmount, long? agentUserId = null)
     {
+        if (agentUserId is <= 0) throw new ArgumentOutOfRangeException(nameof(agentUserId));
         if (customerUserId <= 0) throw new ArgumentOutOfRangeException(nameof(customerUserId));
         if (walletId <= 0) throw new ArgumentOutOfRangeException(nameof(walletId));
         if (string.IsNullOrWhiteSpace(billerCode)) throw new ArgumentException("Biller code is required.", nameof(billerCode));
@@ -54,7 +57,7 @@ public class Payment
         if (feeAmount < 0 || Money.Round(feeAmount) != feeAmount)
             throw new ArgumentOutOfRangeException(nameof(feeAmount), "Fee must be zero or positive with at most two decimal places.");
 
-        return new Payment(customerUserId, walletId, billerCode.Trim(), serviceCode.Trim(), idempotencyKey.Trim(), billAmount, feeAmount);
+        return new Payment(customerUserId, walletId, billerCode.Trim(), serviceCode.Trim(), idempotencyKey.Trim(), billAmount, feeAmount, agentUserId);
     }
 
     public void MarkFundsHeld() => MoveTo(PaymentStatus.FundsHeld, "Funds held in wallet");

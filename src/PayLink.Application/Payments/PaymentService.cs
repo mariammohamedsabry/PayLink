@@ -1,5 +1,7 @@
 using PayLink.Application.Abstractions;
 using PayLink.Application.Fees;
+using PayLink.Application.Fraud;
+using PayLink.Domain.Common;
 using PayLink.Domain.Payments;
 
 namespace PayLink.Application.Payments;
@@ -12,14 +14,23 @@ public sealed class PaymentService
     private readonly IFeeCalculator _fees;
     private readonly IBillerGatewayFactory _gateways;
     private readonly PaymentOptions _options;
+    private readonly IFraudCheck? _fraud;
+    private readonly List<IPaymentObserver> _observers;
+    private readonly IAgentDirectory? _agents;
 
     public PaymentService(
         IPaymentRepository payments,
         IPaymentLedger ledger,
         IFeeCalculator fees,
         IBillerGatewayFactory gateways,
-        PaymentOptions options)
+        PaymentOptions options,
+        IFraudCheck? fraud = null,
+        IEnumerable<IPaymentObserver>? observers = null,
+        IAgentDirectory? agents = null)
     {
+        _fraud = fraud;
+        _observers = observers?.ToList() ?? [];
+        _agents = agents;
         _payments = payments;
         _ledger = ledger;
         _fees = fees;
@@ -35,9 +46,15 @@ public sealed class PaymentService
         // Resolve the integration before any money moves: a biller without an adapter must fail here, not after the hold.
         var gateway = _gateways.Get(command.BillerCode);
 
+        if (command.AgentUserId is not null)
+        {
+            var agentWalletId = _agents is null ? null : await _agents.GetAgentWalletIdAsync(command.AgentUserId.Value, cancellationToken);
+            if (agentWalletId is null) throw new KeyNotFoundException("The agent was not found.");
+        }
+
         var fee = _fees.Calculate(command.BillerCode, command.Amount);
         var newPayment = Payment.Create(command.CustomerUserId, walletId, command.BillerCode, command.ServiceCode,
-            command.IdempotencyKey, command.Amount, fee);
+            command.IdempotencyKey, command.Amount, fee, command.AgentUserId);
 
         // Hard case 1: the same key twice returns the first result and never charges again.
         var (payment, created) = await _payments.AddIfAbsentAsync(newPayment, cancellationToken);
@@ -51,6 +68,18 @@ public sealed class PaymentService
             payment.Reject($"The amount must be between {minimum:0.00} and {maximum:0.00} EGP.");
             await _payments.SaveAsync(payment, cancellationToken);
             return ToResult(payment);
+        }
+
+        // Fraud checks (section 2.2, step 4): blocked account, daily limit, velocity.
+        if (_fraud is not null)
+        {
+            var decision = await _fraud.CheckAsync(command.CustomerUserId, command.Amount, cancellationToken);
+            if (!decision.Allowed)
+            {
+                payment.Reject(decision.Reason ?? "The payment was rejected by the fraud checks.");
+                await _payments.SaveAsync(payment, cancellationToken);
+                return ToResult(payment);
+            }
         }
 
         // Hard case 4: check-and-hold is one atomic ledger operation, so only one of two simultaneous payments gets the money.
@@ -107,9 +136,20 @@ public sealed class PaymentService
 
     private async Task CompleteAsync(Payment payment, CancellationToken cancellationToken)
     {
-        await _ledger.FinaliseHoldAsync(payment.PaymentId, payment.BillAmount, payment.FeeAmount, cancellationToken);
+        // The agent's commission is paid only now, when the payment completes.
+        long? agentWalletId = null;
+        var commission = 0m;
+        if (payment.AgentUserId is not null && _agents is not null && payment.FeeAmount > 0)
+        {
+            agentWalletId = await _agents.GetAgentWalletIdAsync(payment.AgentUserId.Value, cancellationToken);
+            if (agentWalletId is not null) commission = Money.Round(payment.FeeAmount * _options.AgentCommissionRate);
+        }
+
+        await _ledger.FinaliseHoldAsync(payment.PaymentId, payment.BillAmount, payment.FeeAmount,
+            commission > 0 ? agentWalletId : null, commission, cancellationToken);
         payment.Complete();
         await _payments.SaveAsync(payment, cancellationToken);
+        await NotifyObserversAsync(payment, cancellationToken);
     }
 
     private async Task FailAndRefundAsync(Payment payment, string reason, CancellationToken cancellationToken)
@@ -120,6 +160,27 @@ public sealed class PaymentService
         await _ledger.ReleaseHoldAsync(payment.PaymentId, cancellationToken);
         payment.Refund();
         await _payments.SaveAsync(payment, cancellationToken);
+        await NotifyObserversAsync(payment, cancellationToken);
+    }
+
+    // An observer that fails must never change the outcome of a payment.
+    private async Task NotifyObserversAsync(Payment payment, CancellationToken cancellationToken)
+    {
+        foreach (var observer in _observers)
+        {
+            try
+            {
+                await observer.OnPaymentChangedAsync(payment, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                // Swallowed on purpose: the payment is already final.
+            }
+        }
     }
 
     // Returns null when the biller did not answer in time or the call itself broke: we cannot know whether it was paid.

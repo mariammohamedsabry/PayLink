@@ -34,7 +34,8 @@ public sealed class PaymentLedger(PayLinkDbContext dbContext) : IPaymentLedger
         return true;
     }
 
-    public async Task FinaliseHoldAsync(long paymentId, decimal billAmount, decimal feeAmount, CancellationToken cancellationToken)
+    public async Task FinaliseHoldAsync(long paymentId, decimal billAmount, decimal feeAmount,
+        long? agentWalletId, decimal commissionAmount, CancellationToken cancellationToken)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var hold = await LockAndLoadHoldAsync(paymentId, cancellationToken);
@@ -42,6 +43,12 @@ public sealed class PaymentLedger(PayLinkDbContext dbContext) : IPaymentLedger
         hold.Finalise(); // throws if the hold was already finalised or released
         dbContext.JournalTransactions.Add(
             JournalTransaction.CreatePaymentCompletion(hold.WalletId, billAmount, feeAmount, $"Payment {paymentId} completed"));
+
+        // Same transaction: the agent's commission is credited together with the charge or not at all.
+        if (agentWalletId is not null && commissionAmount > 0)
+            dbContext.JournalTransactions.Add(
+                JournalTransaction.CreateAgentCommission(agentWalletId.Value, commissionAmount, $"Commission for payment {paymentId}"));
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);

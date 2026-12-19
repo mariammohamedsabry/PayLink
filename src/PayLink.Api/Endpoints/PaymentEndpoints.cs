@@ -6,7 +6,7 @@ namespace PayLink.Api.Endpoints;
 
 public sealed record InquiryBody(long ServiceId, Dictionary<string, string>? Inputs, decimal? Amount);
 
-public sealed record PayBody(long ServiceId, decimal Amount, Dictionary<string, string>? Inputs);
+public sealed record PayBody(long ServiceId, decimal Amount, Dictionary<string, string>? Inputs, long? AgentUserId = null);
 
 public sealed record BillerCallbackBody(string Reference, string Status, string? Reason);
 
@@ -26,10 +26,10 @@ public static class PaymentEndpoints
             [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CustomerPaymentService service, CancellationToken ct) =>
             ApiErrors.Try(async () =>
             {
-                var result = await service.PayAsync(userId, body.ServiceId, idempotencyKey, body.Amount, ApiErrors.Inputs(body.Inputs), ct);
+                var result = await service.PayAsync(userId, body.ServiceId, idempotencyKey, body.Amount, ApiErrors.Inputs(body.Inputs), body.AgentUserId, ct);
                 return Results.Json(result, statusCode: StatusFor(result.Status));
             }))
-            .WithSummary("Pay a bill from the wallet; repeating the same Idempotency-Key returns the first result (FR-9, FR-10)");
+            .WithSummary("Pay a bill from the wallet, optionally at an agent terminal; repeating the same Idempotency-Key returns the first result (FR-9, FR-10, FR-17)");
 
         customers.MapGet("/{userId:long}/payments", (long userId, CustomerPaymentService service, CancellationToken ct) =>
             ApiErrors.Try(async () => Results.Ok(await service.ListAsync(userId, ct))))

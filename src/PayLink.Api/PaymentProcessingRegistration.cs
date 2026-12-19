@@ -1,6 +1,9 @@
 using System.Globalization;
 using PayLink.Application.Accounts;
+using PayLink.Application.Abstractions;
 using PayLink.Application.Fees;
+using PayLink.Application.Fraud;
+using PayLink.Application.Notifications;
 using PayLink.Application.Payments;
 using PayLink.Application.Wallet;
 using PayLink.Domain.Fees;
@@ -16,8 +19,35 @@ public static class PaymentProcessingRegistration
         {
             MinimumPayment = Decimal(configuration, "Payments:MinimumPayment"),
             MaximumPayment = Decimal(configuration, "Payments:MaximumPayment"),
-            BillerTimeout = TimeSpan.FromSeconds((double)Decimal(configuration, "Payments:BillerTimeoutSeconds"))
+            BillerTimeout = TimeSpan.FromSeconds((double)Decimal(configuration, "Payments:BillerTimeoutSeconds")),
+            AgentCommissionRate = Decimal(configuration, "Payments:AgentCommissionRate")
         });
+
+        services.AddSingleton(TimeProvider.System);
+
+        // Fraud checks: a chain of rules (blocked account, daily limit, velocity).
+        services.AddSingleton(new FraudOptions
+        {
+            MaxPaymentsInWindow = (int)Decimal(configuration, "Fraud:MaxPaymentsInWindow"),
+            Window = TimeSpan.FromSeconds((double)Decimal(configuration, "Fraud:WindowSeconds")),
+            BlockDuration = TimeSpan.FromMinutes((double)Decimal(configuration, "Fraud:BlockMinutes"))
+        });
+        services.AddScoped<IFraudCheck>(sp => new FraudChain(
+            sp.GetRequiredService<IFraudDataSource>(), sp.GetRequiredService<FraudOptions>(), sp.GetRequiredService<TimeProvider>()));
+
+        // Notifications: an observer queues the messages, a background worker delivers them and retries failures.
+        services.AddSingleton(new NotificationOptions
+        {
+            RetryDelays = (configuration["Notifications:RetryDelaysSeconds"] ?? "10,30,120")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(seconds => TimeSpan.FromSeconds(double.Parse(seconds, CultureInfo.InvariantCulture)))
+                .ToArray(),
+            PollInterval = TimeSpan.FromSeconds((double)Decimal(configuration, "Notifications:PollSeconds"))
+        });
+        services.AddScoped<IPaymentObserver, PaymentNotificationObserver>();
+        services.AddScoped<NotificationDeliveryService>();
+        services.AddScoped<NotificationQueryService>();
+        services.AddHostedService<NotificationWorker>();
 
         services.AddSingleton<IFeeCalculator>(_ => new FeeCalculator(
             new Dictionary<string, IFeeStrategy>
