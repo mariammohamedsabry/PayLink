@@ -17,6 +17,13 @@ internal static class ApiErrors
         catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
     }
 
+    // Same as Try, for endpoints that only an administrator or support employee may call (X-Admin-Key header).
+    public static Task<IResult> AdminTry(HttpContext context, IConfiguration configuration, Func<Task<IResult>> action)
+    {
+        var denied = BillerCatalogEndpoints.CheckAdmin(context, configuration);
+        return denied is not null ? Task.FromResult(denied) : Try(action);
+    }
+
     public static Dictionary<string, string> Inputs(IDictionary<string, string>? inputs) =>
         inputs is null
             ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

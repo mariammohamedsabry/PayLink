@@ -62,7 +62,11 @@ public class JournalTransaction
     // The agent earns a share of PayLink's fee, credited to the agent's own wallet (FR-17).
     public static JournalTransaction CreateAgentCommission(long agentWalletId, decimal amount, string reason)
     {
-        throw new NotImplementedException();
+        ValidateWalletAndAmount(agentWalletId, amount);
+        var journal = new JournalTransaction(JournalType.Commission, reason);
+        journal.Add(null, AccountCategory.PayLinkFeeRevenue, LedgerDirection.Debit, amount);
+        journal.Add(agentWalletId, AccountCategory.CustomerWalletLiability, LedgerDirection.Credit, amount);
+        return journal;
     }
 
     public bool IsBalanced() =>

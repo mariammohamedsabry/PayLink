@@ -40,13 +40,34 @@ public class Notification
 
     public void MarkSent(DateTime nowUtc)
     {
-        throw new NotImplementedException();
+        EnsurePending();
+        Attempts++;
+        Status = NotificationStatus.Sent;
+        NextAttemptAt = null;
+        LastError = null;
+        UpdatedAt = nowUtc;
     }
 
     // The first attempt plus MaxRetries retries; the delay before each retry comes from retryDelays.
     public void RecordFailure(string error, DateTime nowUtc, IReadOnlyList<TimeSpan> retryDelays)
     {
-        throw new NotImplementedException();
+        EnsurePending();
+        if (retryDelays.Count == 0) throw new ArgumentException("At least one retry delay is required.", nameof(retryDelays));
+
+        Attempts++;
+        LastError = error.Length > 255 ? error[..255] : error;
+        UpdatedAt = nowUtc;
+
+        var retriesAlreadyDone = Attempts - 1;
+        if (retriesAlreadyDone >= MaxRetries)
+        {
+            Status = NotificationStatus.Undelivered;
+            NextAttemptAt = null;
+        }
+        else
+        {
+            NextAttemptAt = nowUtc + retryDelays[Math.Min(retriesAlreadyDone, retryDelays.Count - 1)];
+        }
     }
 
     private void EnsurePending()

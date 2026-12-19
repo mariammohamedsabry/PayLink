@@ -8,9 +8,21 @@ public sealed class CustomerRegistrationService(
     IAccountsWalletRepository repository,
     IPasswordHasher passwordHasher)
 {
-    public async Task<RegistrationResult> RegisterAsync(
+    public Task<RegistrationResult> RegisterAsync(
         RegistrationRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        RegisterWithRoleAsync(request, UserRole.Customer, cancellationToken);
+
+    // An agent runs a PayLink terminal and earns commission on payments made there (FR-17). Registered by an administrator.
+    public Task<RegistrationResult> RegisterAgentAsync(
+        RegistrationRequest request,
+        CancellationToken cancellationToken = default) =>
+        RegisterWithRoleAsync(request, UserRole.Agent, cancellationToken);
+
+    private async Task<RegistrationResult> RegisterWithRoleAsync(
+        RegistrationRequest request,
+        UserRole role,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -30,7 +42,7 @@ public sealed class CustomerRegistrationService(
             phoneNumber,
             passwordHasher.Hash(request.Password),
             request.Email,
-            UserRole.Customer);
+            role);
 
         // The repository saves the user first to obtain its database-generated ID,
         // then creates the profile and wallet in the same database transaction.

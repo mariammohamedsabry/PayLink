@@ -23,9 +23,24 @@ public sealed class CustomerProfileService(ICustomerProfileRepository repository
         return new CustomerProfileResult(profile.UserId, profile.VerificationLevel, profile.Status, profile.DailyPaymentLimit);
     }
 
-    public Task<CustomerProfileResult> BlockAsync(long userId, CancellationToken cancellationToken = default) =>
-        throw new NotImplementedException();
+    // FR-21: support blocks an account until someone unblocks it.
+    public async Task<CustomerProfileResult> BlockAsync(long userId, CancellationToken cancellationToken = default)
+    {
+        var profile = await repository.GetAsync(userId, cancellationToken)
+            ?? throw new KeyNotFoundException("The customer was not found.");
 
-    public Task<CustomerProfileResult> UnblockAsync(long userId, CancellationToken cancellationToken = default) =>
-        throw new NotImplementedException();
+        profile.Block();
+        await repository.SaveChangesAsync(cancellationToken);
+        return new CustomerProfileResult(profile.UserId, profile.VerificationLevel, profile.Status, profile.DailyPaymentLimit);
+    }
+
+    public async Task<CustomerProfileResult> UnblockAsync(long userId, CancellationToken cancellationToken = default)
+    {
+        var profile = await repository.GetAsync(userId, cancellationToken)
+            ?? throw new KeyNotFoundException("The customer was not found.");
+
+        profile.Unblock();
+        await repository.SaveChangesAsync(cancellationToken);
+        return new CustomerProfileResult(profile.UserId, profile.VerificationLevel, profile.Status, profile.DailyPaymentLimit);
+    }
 }

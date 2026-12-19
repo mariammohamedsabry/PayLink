@@ -3,6 +3,7 @@ using PayLink.Domain.Accounts;
 using PayLink.Domain.Wallet;
 using PayLink.Domain.Billers;
 using PayLink.Domain.Payments;
+using PayLink.Domain.Notifications;
 
 namespace PayLink.Infrastructure.Persistence;
 
@@ -22,6 +23,7 @@ public class PayLinkDbContext : DbContext
     public DbSet<ServiceInputField> ServiceInputFields => Set<ServiceInputField>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<PaymentStatusChange> PaymentStatusChanges => Set<PaymentStatusChange>();
+    public DbSet<Notification> Notifications => Set<Notification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -196,6 +198,7 @@ public class PayLinkDbContext : DbContext
             entity.HasIndex(x => x.Reference).IsUnique();
             entity.Property(x => x.CustomerUserId).HasColumnName("customer_user_id").IsRequired();
             entity.Property(x => x.WalletId).HasColumnName("wallet_id").IsRequired();
+            entity.Property(x => x.AgentUserId).HasColumnName("agent_user_id");
             entity.Property(x => x.BillerCode).HasColumnName("biller_code").HasMaxLength(30).IsRequired();
             entity.Property(x => x.ServiceCode).HasColumnName("service_code").HasMaxLength(30).IsRequired();
             entity.Property(x => x.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(100).IsRequired();
@@ -210,6 +213,7 @@ public class PayLinkDbContext : DbContext
             entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
             entity.HasOne<User>().WithMany().HasForeignKey(x => x.CustomerUserId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<Wallet>().WithMany().HasForeignKey(x => x.WalletId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<User>().WithMany().HasForeignKey(x => x.AgentUserId).OnDelete(DeleteBehavior.Restrict);
             entity.HasMany(x => x.History)
                 .WithOne()
                 .HasForeignKey(x => x.PaymentId)
@@ -230,6 +234,26 @@ public class PayLinkDbContext : DbContext
             entity.Property(x => x.To).HasColumnName("to_status").HasConversion<string>().HasMaxLength(20).IsRequired();
             entity.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(255);
             entity.Property(x => x.ChangedAt).HasColumnName("changed_at").IsRequired();
+        });
+
+        modelBuilder.Entity<Notification>(entity =>
+        {
+            entity.ToTable("notifications");
+            entity.HasKey(x => x.NotificationId);
+            entity.Property(x => x.NotificationId).HasColumnName("notification_id");
+            entity.Property(x => x.UserId).HasColumnName("user_id").IsRequired();
+            entity.HasIndex(x => x.UserId);
+            entity.Property(x => x.PaymentReference).HasColumnName("payment_reference").HasMaxLength(30);
+            entity.Property(x => x.Channel).HasColumnName("channel").HasConversion<string>().HasMaxLength(10).IsRequired();
+            entity.Property(x => x.Message).HasColumnName("message").HasMaxLength(500).IsRequired();
+            entity.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(15).IsRequired();
+            entity.Property(x => x.Attempts).HasColumnName("attempts").IsRequired();
+            entity.Property(x => x.NextAttemptAt).HasColumnName("next_attempt_at");
+            entity.HasIndex(x => new { x.Status, x.NextAttemptAt });
+            entity.Property(x => x.LastError).HasColumnName("last_error").HasMaxLength(255);
+            entity.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
+            entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
+            entity.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         // A hold belongs to exactly one payment (the unique index on holds.payment_id already exists).

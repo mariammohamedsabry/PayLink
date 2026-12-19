@@ -35,15 +35,32 @@ public static class AccountEndpoints
                 Results.Ok(await service.TopUpAsync(new TopUpRequest(userId, body.Amount, body.Method, body.AgentUserId), ct))))
             .WithSummary("Top up the wallet with a simulated card or agent cash (FR-4)");
 
-        app.MapGroup("/api/admin/customers").WithTags("Administration")
-            .MapPost("/{userId:long}/upgrade-to-verified", (long userId, CustomerProfileService service,
-                HttpContext context, IConfiguration configuration, CancellationToken ct) =>
+        app.MapPost("/api/admin/agents", (RegisterCustomerRequest body, CustomerRegistrationService service,
+            HttpContext context, IConfiguration configuration, CancellationToken ct) =>
+            ApiErrors.AdminTry(context, configuration, async () =>
             {
-                var denied = BillerCatalogEndpoints.CheckAdmin(context, configuration);
-                if (denied is not null) return Task.FromResult(denied);
-                return ApiErrors.Try(async () => Results.Ok(await service.UpgradeToVerifiedAsync(userId, ct)));
-            })
+                var result = await service.RegisterAgentAsync(new RegistrationRequest(body.FullName, body.PhoneNumber, body.Password, body.Email), ct);
+                return Results.Created($"/api/customers/{result.UserId}/wallet", result);
+            }))
+            .WithTags("Administration")
+            .WithSummary("Register an agent with a wallet; payments made at the agent's terminal earn commission (FR-17)");
+
+        var admin = app.MapGroup("/api/admin/customers").WithTags("Administration");
+
+        admin.MapPost("/{userId:long}/upgrade-to-verified", (long userId, CustomerProfileService service,
+            HttpContext context, IConfiguration configuration, CancellationToken ct) =>
+            ApiErrors.AdminTry(context, configuration, async () => Results.Ok(await service.UpgradeToVerifiedAsync(userId, ct))))
             .WithSummary("Raise a customer to the verified level and the higher daily limit (FR-2)");
+
+        admin.MapPost("/{userId:long}/block", (long userId, CustomerProfileService service,
+            HttpContext context, IConfiguration configuration, CancellationToken ct) =>
+            ApiErrors.AdminTry(context, configuration, async () => Results.Ok(await service.BlockAsync(userId, ct))))
+            .WithSummary("Support: block an account; its payments are rejected until it is unblocked (FR-21)");
+
+        admin.MapPost("/{userId:long}/unblock", (long userId, CustomerProfileService service,
+            HttpContext context, IConfiguration configuration, CancellationToken ct) =>
+            ApiErrors.AdminTry(context, configuration, async () => Results.Ok(await service.UnblockAsync(userId, ct))))
+            .WithSummary("Support: unblock an account (FR-21)");
 
         return app;
     }
