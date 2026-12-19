@@ -1,5 +1,6 @@
 using PayLink.Application.Abstractions;
 using PayLink.Application.Fees;
+using PayLink.Application.Fraud;
 using PayLink.Domain.Payments;
 
 namespace PayLink.Application.Payments;
@@ -18,7 +19,10 @@ public sealed class PaymentService
         IPaymentLedger ledger,
         IFeeCalculator fees,
         IBillerGatewayFactory gateways,
-        PaymentOptions options)
+        PaymentOptions options,
+        IFraudCheck? fraud = null,
+        IEnumerable<IPaymentObserver>? observers = null,
+        IAgentDirectory? agents = null)
     {
         _payments = payments;
         _ledger = ledger;
@@ -107,7 +111,7 @@ public sealed class PaymentService
 
     private async Task CompleteAsync(Payment payment, CancellationToken cancellationToken)
     {
-        await _ledger.FinaliseHoldAsync(payment.PaymentId, payment.BillAmount, payment.FeeAmount, cancellationToken);
+        await _ledger.FinaliseHoldAsync(payment.PaymentId, payment.BillAmount, payment.FeeAmount, null, 0m, cancellationToken);
         payment.Complete();
         await _payments.SaveAsync(payment, cancellationToken);
     }

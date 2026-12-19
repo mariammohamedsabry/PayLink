@@ -22,4 +22,10 @@ public sealed class CustomerProfileService(ICustomerProfileRepository repository
 
         return new CustomerProfileResult(profile.UserId, profile.VerificationLevel, profile.Status, profile.DailyPaymentLimit);
     }
+
+    public Task<CustomerProfileResult> BlockAsync(long userId, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
+
+    public Task<CustomerProfileResult> UnblockAsync(long userId, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
 }

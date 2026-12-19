@@ -106,13 +106,16 @@ internal sealed class InMemoryPaymentLedger : IPaymentLedger
         }
     }
 
-    public Task FinaliseHoldAsync(long paymentId, decimal billAmount, decimal feeAmount, CancellationToken cancellationToken)
+    public Task FinaliseHoldAsync(long paymentId, decimal billAmount, decimal feeAmount,
+        long? agentWalletId, decimal commissionAmount, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
             var hold = _holds[paymentId];
             hold.Finalise();
             _entries.AddRange(JournalTransaction.CreatePaymentCompletion(hold.WalletId, billAmount, feeAmount, $"Payment {paymentId} completed").Entries);
+            if (agentWalletId is not null && commissionAmount > 0)
+                _entries.AddRange(JournalTransaction.CreateAgentCommission(agentWalletId.Value, commissionAmount, $"Commission for payment {paymentId}").Entries);
             return Task.CompletedTask;
         }
     }
@@ -187,4 +190,105 @@ internal sealed class FakeCatalog : PayLink.Application.Abstractions.IBillerCata
     public Task AddServiceAsync(PayLink.Domain.Billers.BillerServiceItem service, IReadOnlyList<PayLink.Application.BillerCatalog.InputFieldWriteRequest> inputFields, CancellationToken ct) => throw new NotSupportedException();
     public Task ReplaceServiceInputFieldsAsync(long serviceId, IReadOnlyList<PayLink.Application.BillerCatalog.InputFieldWriteRequest> inputFields, CancellationToken ct) => throw new NotSupportedException();
     public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
+}
+
+internal sealed class MutableTimeProvider(DateTimeOffset start) : TimeProvider
+{
+    private DateTimeOffset _now = start;
+    public override DateTimeOffset GetUtcNow() => _now;
+    public void Advance(TimeSpan by) => _now += by;
+}
+
+internal sealed class FakeFraudDataSource : PayLink.Application.Abstractions.IFraudDataSource
+{
+    public PayLink.Application.Abstractions.CustomerRiskProfile? Profile { get; set; } =
+        new(PayLink.Domain.Accounts.AccountStatus.Active, null, 5000m);
+    public decimal CommittedToday { get; set; }
+    public int RecentCount { get; set; }
+    public int CountCalls { get; private set; }
+    public List<(long UserId, DateTime Until)> Blocks { get; } = [];
+
+    public Task<PayLink.Application.Abstractions.CustomerRiskProfile?> GetRiskProfileAsync(long customerUserId, CancellationToken ct) =>
+        Task.FromResult(Profile);
+
+    public Task<decimal> GetCommittedTotalSinceAsync(long customerUserId, DateTime sinceUtc, CancellationToken ct) =>
+        Task.FromResult(CommittedToday);
+
+    public Task<int> CountPaymentsSinceAsync(long customerUserId, DateTime sinceUtc, CancellationToken ct)
+    {
+        CountCalls++;
+        return Task.FromResult(RecentCount);
+    }
+
+    public Task BlockUntilAsync(long customerUserId, DateTime untilUtc, CancellationToken ct)
+    {
+        Blocks.Add((customerUserId, untilUtc));
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class ScriptedFraudCheck(PayLink.Application.Fraud.FraudDecision decision) : PayLink.Application.Fraud.IFraudCheck
+{
+    public Task<PayLink.Application.Fraud.FraudDecision> CheckAsync(long customerUserId, decimal amount, CancellationToken ct) =>
+        Task.FromResult(decision);
+}
+
+internal sealed class FakeAgentDirectory(InMemoryPaymentLedger ledger, params long[] agentUserIds) : PayLink.Application.Abstractions.IAgentDirectory
+{
+    public async Task<long?> GetAgentWalletIdAsync(long agentUserId, CancellationToken ct) =>
+        agentUserIds.Contains(agentUserId) ? await ledger.GetWalletIdAsync(agentUserId, ct) : null;
+}
+
+internal sealed class InMemoryNotificationStore : PayLink.Application.Abstractions.INotificationStore
+{
+    private readonly List<PayLink.Domain.Notifications.Notification> _all = [];
+    public IReadOnlyList<PayLink.Domain.Notifications.Notification> All => _all;
+
+    public Task AddAsync(PayLink.Domain.Notifications.Notification notification, CancellationToken ct)
+    {
+        _all.Add(notification);
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<PayLink.Domain.Notifications.Notification>> GetDueAsync(DateTime nowUtc, int maxCount, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PayLink.Domain.Notifications.Notification>>(_all
+            .Where(n => n.Status == PayLink.Domain.Notifications.NotificationStatus.Pending && n.NextAttemptAt <= nowUtc)
+            .Take(maxCount).ToList());
+
+    public Task<IReadOnlyList<PayLink.Domain.Notifications.Notification>> ListForUserAsync(long userId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PayLink.Domain.Notifications.Notification>>(_all.Where(n => n.UserId == userId).ToList());
+
+    public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
+}
+
+internal sealed class ScriptedSender(PayLink.Domain.Notifications.NotificationChannel channel, Func<bool> fails) : PayLink.Application.Abstractions.INotificationSender
+{
+    public PayLink.Domain.Notifications.NotificationChannel Channel => channel;
+    public int Calls { get; private set; }
+
+    public Task SendAsync(long userId, string message, CancellationToken ct)
+    {
+        Calls++;
+        return fails() ? Task.FromException(new InvalidOperationException("The provider is down.")) : Task.CompletedTask;
+    }
+}
+
+internal sealed class ThrowingObserver : PayLink.Application.Abstractions.IPaymentObserver
+{
+    public Task OnPaymentChangedAsync(PayLink.Domain.Payments.Payment payment, CancellationToken ct) =>
+        throw new InvalidOperationException("The observer is broken.");
+}
+
+internal sealed class FakeProfileRepository(params PayLink.Domain.Accounts.CustomerProfile[] profiles) : PayLink.Application.Abstractions.ICustomerProfileRepository
+{
+    public int Saves { get; private set; }
+
+    public Task<PayLink.Domain.Accounts.CustomerProfile?> GetAsync(long userId, CancellationToken ct) =>
+        Task.FromResult(profiles.FirstOrDefault(p => p.UserId == userId));
+
+    public Task SaveChangesAsync(CancellationToken ct)
+    {
+        Saves++;
+        return Task.CompletedTask;
+    }
 }

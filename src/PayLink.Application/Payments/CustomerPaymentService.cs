@@ -49,6 +49,7 @@ public sealed class CustomerPaymentService(
         string? idempotencyKey,
         decimal amount,
         IReadOnlyDictionary<string, string>? inputs,
+        long? agentUserId = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(idempotencyKey))
@@ -60,7 +61,7 @@ public sealed class CustomerPaymentService(
 
         return await payments.PayAsync(
             new PayBillCommand(customerUserId, biller.Code, service.Code, idempotencyKey, amount, validInputs,
-                service.MinimumAmount, service.MaximumAmount),
+                service.MinimumAmount, service.MaximumAmount, agentUserId),
             cancellationToken);
     }
 

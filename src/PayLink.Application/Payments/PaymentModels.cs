@@ -10,7 +10,8 @@ public sealed record PayBillCommand(
     decimal Amount,
     IReadOnlyDictionary<string, string> Inputs,
     decimal? MinimumAmount = null,
-    decimal? MaximumAmount = null);
+    decimal? MaximumAmount = null,
+    long? AgentUserId = null);
 
 public sealed record PaymentResult(
     string Reference,
