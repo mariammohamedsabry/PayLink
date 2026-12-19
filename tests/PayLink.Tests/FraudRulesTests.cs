@@ -119,7 +119,7 @@ public class FraudRulesTests
 
         Assert.False(decision.Allowed);
         Assert.Contains("More than 5 payments in 60 seconds", decision.Reason);
-        Assert.Equal(1, data.Blocks.Count);
+        Assert.Single(data.Blocks);
         Assert.Equal(7L, data.Blocks[0].UserId);
         Assert.Equal(Now.AddMinutes(10), data.Blocks[0].Until);
     }
