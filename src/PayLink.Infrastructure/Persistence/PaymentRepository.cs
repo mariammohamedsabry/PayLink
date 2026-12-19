@@ -1,0 +1,44 @@
+using Microsoft.EntityFrameworkCore;
+using PayLink.Application.Abstractions;
+using PayLink.Domain.Payments;
+
+namespace PayLink.Infrastructure.Persistence;
+
+public sealed class PaymentRepository(PayLinkDbContext dbContext) : IPaymentRepository
+{
+    public async Task<(Payment Payment, bool Created)> AddIfAbsentAsync(Payment payment, CancellationToken cancellationToken)
+    {
+        var existing = await FindByKeyAsync(payment.CustomerUserId, payment.IdempotencyKey, cancellationToken);
+        if (existing is not null) return (existing, false);
+
+        dbContext.Payments.Add(payment);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return (payment, true);
+        }
+        catch (DbUpdateException)
+        {
+            // Two identical requests arrived together and the unique index refused the second one.
+            foreach (var change in payment.History) dbContext.Entry(change).State = EntityState.Detached;
+            dbContext.Entry(payment).State = EntityState.Detached;
+
+            existing = await FindByKeyAsync(payment.CustomerUserId, payment.IdempotencyKey, cancellationToken);
+            if (existing is not null) return (existing, false);
+            throw;
+        }
+    }
+
+    public Task<Payment?> GetByReferenceAsync(string reference, CancellationToken cancellationToken) =>
+        dbContext.Payments
+            .Include(p => p.History)
+            .SingleOrDefaultAsync(p => p.Reference == reference, cancellationToken);
+
+    public Task SaveAsync(Payment payment, CancellationToken cancellationToken) =>
+        dbContext.SaveChangesAsync(cancellationToken);
+
+    private Task<Payment?> FindByKeyAsync(long customerUserId, string idempotencyKey, CancellationToken cancellationToken) =>
+        dbContext.Payments
+            .Include(p => p.History)
+            .SingleOrDefaultAsync(p => p.CustomerUserId == customerUserId && p.IdempotencyKey == idempotencyKey, cancellationToken);
+}
