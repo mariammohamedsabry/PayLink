@@ -16,7 +16,21 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      mock-billers:
+        condition: service_started
     environment:
       ConnectionStrings__PayLink: "Server=db;Database=PayLink;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
+      Billers__ElectroCo__BaseUrl: "http://mock-billers:8080"
+      Billers__AquaCo__BaseUrl: "http://mock-billers:8080"
+      Billers__TopUpNet__BaseUrl: "http://mock-billers:8080"
+      Billers__TopUpNet__CallbackUrl: "http://api:8080/api/callbacks/topupnet"
     ports:
       - "8080:8080"
+
+  # Three mock billers (ElectroCo, AquaCo, TopUpNet) that can be told to fail on purpose: POST /admin/{biller}/mode
+  mock-billers:
+    build:
+      context: .
+      dockerfile: src/PayLink.MockBillers/Dockerfile
+    ports:
+      - "5100:8080"

@@ -4,6 +4,7 @@
     <Project Path="src/PayLink.Application/PayLink.Application.csproj" />
     <Project Path="src/PayLink.Infrastructure/PayLink.Infrastructure.csproj" />
     <Project Path="src/PayLink.Api/PayLink.Api.csproj" />
+    <Project Path="src/PayLink.MockBillers/PayLink.MockBillers.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PayLink.Tests/PayLink.Tests.csproj" />
