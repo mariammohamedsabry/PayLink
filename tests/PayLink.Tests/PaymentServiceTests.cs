@@ -27,7 +27,7 @@ public class PaymentServiceTests
                 ["TOPUPNET"] = new PercentageFee(0.015m, 1m)
             });
             Service = new PaymentService(Payments, Ledger, fees, new BillerGatewayFactory([electro]),
-                new PaymentOptions { BillerTimeout = timeout ?? TimeSpan.FromSeconds(10) });
+                new PaymentOptions { BillerTimeout = timeout ?? TimeSpan.FromSeconds(10) }, ScriptedFraudCheck.AllowAll);
         }
 
         public Task<PaymentResult> Pay(string key, decimal amount = 350m, long userId = UserId) => Service.PayAsync(

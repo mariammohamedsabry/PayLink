@@ -261,6 +261,8 @@ internal sealed class FakeFraudDataSource : PayLink.Application.Abstractions.IFr
 
 internal sealed class ScriptedFraudCheck(PayLink.Application.Fraud.FraudDecision decision) : PayLink.Application.Fraud.IFraudCheck
 {
+    public static ScriptedFraudCheck AllowAll => new(PayLink.Application.Fraud.FraudDecision.Allow);
+
     public Task<PayLink.Application.Fraud.FraudDecision> CheckAsync(long customerUserId, decimal amount, CancellationToken ct) =>
         Task.FromResult(decision);
 }

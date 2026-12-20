@@ -40,7 +40,7 @@ public class PaymentExtrasTests
             if (extraObserver is not null) observers.Insert(0, extraObserver);
 
             Service = new PaymentService(Payments, Ledger, fees, new BillerGatewayFactory([Electro]), new PaymentOptions(),
-                fraud, observers, new FakeAgentDirectory(Ledger, AgentId));
+                fraud ?? ScriptedFraudCheck.AllowAll, observers, new FakeAgentDirectory(Ledger, AgentId));
         }
 
         public Task<PaymentResult> Pay(string key, decimal amount = 350m, long? agent = null) => Service.PayAsync(
