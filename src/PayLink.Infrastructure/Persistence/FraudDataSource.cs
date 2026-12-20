@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using PayLink.Application.Abstractions;
+using PayLink.Application.Fraud;
+using PayLink.Domain.Accounts;
 using PayLink.Domain.Payments;
 
 namespace PayLink.Infrastructure.Persistence;
 
-public sealed class FraudDataSource(PayLinkDbContext dbContext) : IFraudDataSource
+public sealed class FraudDataSource(PayLinkDbContext dbContext, FraudOptions options) : IFraudDataSource
 {
     // Payments that hold money or have taken it count against the daily limit; rejected, failed and refunded ones do not.
     private static readonly PaymentStatus[] CommittedStatuses =
@@ -16,7 +18,11 @@ public sealed class FraudDataSource(PayLinkDbContext dbContext) : IFraudDataSour
             .AsNoTracking()
             .SingleOrDefaultAsync(p => p.UserId == customerUserId, cancellationToken);
 
-        return profile is null ? null : new CustomerRiskProfile(profile.Status, profile.BlockedUntil, profile.DailyPaymentLimit);
+        if (profile is null) return null;
+
+        // FR-24: the daily limit is the value in force now (an administrator can change it), not a number fixed in the code.
+        var dailyLimit = profile.VerificationLevel == VerificationLevel.Verified ? options.DailyLimitVerified : options.DailyLimitBasic;
+        return new CustomerRiskProfile(profile.Status, profile.BlockedUntil, dailyLimit);
     }
 
     public Task<decimal> GetCommittedTotalSinceAsync(long customerUserId, DateTime sinceUtc, CancellationToken cancellationToken) =>

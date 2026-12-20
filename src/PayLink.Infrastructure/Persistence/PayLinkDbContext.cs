@@ -7,6 +7,7 @@ using PayLink.Domain.Billers;
 using PayLink.Domain.Payments;
 using PayLink.Domain.Notifications;
 using PayLink.Domain.Reconciliation;
+using PayLink.Domain.Settings;
 
 namespace PayLink.Infrastructure.Persistence;
 
@@ -33,6 +34,7 @@ public class PayLinkDbContext : DbContext
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<ReconciliationRun> ReconciliationRuns => Set<ReconciliationRun>();
     public DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
+    public DbSet<SettingOverride> SettingOverrides => Set<SettingOverride>();
 
     // FR-25 / NFR-05: every new journal transaction (every money movement) gets an audit record in the same save,
     // so a movement cannot be committed without its who, when and why.
@@ -289,6 +291,16 @@ public class PayLinkDbContext : DbContext
             entity.HasIndex("JournalTransactionId");
             entity.HasIndex(x => new { x.ReferenceType, x.ReferenceId });
             entity.HasIndex(x => x.OccurredAt);
+        });
+
+        // FR-24: fee and limit values changed by an administrator; a key without a row keeps its value from appsettings.json.
+        modelBuilder.Entity<SettingOverride>(entity =>
+        {
+            entity.ToTable("settings");
+            entity.HasKey(x => x.Key);
+            entity.Property(x => x.Key).HasColumnName("setting_key").HasMaxLength(100);
+            entity.Property(x => x.Value).HasColumnName("setting_value").HasMaxLength(100).IsRequired();
+            entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
         });
 
         modelBuilder.Entity<ReconciliationRun>(entity =>
