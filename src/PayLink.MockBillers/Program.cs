@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Xml.Linq;
 using PayLink.MockBillers;
 
@@ -12,6 +14,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<MockState>();
 builder.Services.AddHttpClient();
 var callbackSecret = builder.Configuration["CallbackSecret"] ?? "dev-callback-secret";
+var electroSecret = builder.Configuration["ElectroCoSecret"] ?? "dev-electroco-secret";
 
 var app = builder.Build();
 
@@ -34,11 +37,18 @@ app.MapPost("/admin/reset", (MockState state) =>
     return Results.Ok(new { status = "reset" });
 });
 
-// ---------- settlement (what each biller says it received; used by reconciliation) ----------
+// ---------- settlement (what each biller says it received; used by reconciliation and the Unknown re-query) ----------
 foreach (var name in MockState.Billers)
 {
     var biller = name;
-    app.MapGet($"/{biller}/settlement", (MockState state) => Results.Ok(state.Settlement(biller)));
+
+    // The day's settlement file; without ?date= it lists everything received so far.
+    app.MapGet($"/{biller}/settlement", (string? date, MockState state) =>
+        Results.Ok(state.Settlement(biller).Where(r => date is null || r.AtUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) == date)));
+
+    // "Do you have this payment?" Used when PayLink asks again about a payment that timed out.
+    app.MapGet($"/{biller}/payments/{{reference}}", (string reference, MockState state) =>
+        state.Settlement(biller).FirstOrDefault(r => r.Reference == reference) is { } record ? Results.Ok(record) : Results.NotFound());
 }
 
 // ---------- ElectroCo ----------
@@ -66,6 +76,58 @@ app.MapPost("/electroco/payments", async (ElectroPaymentRequest request, MockSta
 
     state.RecordPayment("electroco", request.Reference, request.Amount);
     return Results.Ok(new { status = "paid", transactionId = "EC-" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant() });
+});
+
+// ---------- ElectroCo API v2: other field names, amounts in piasters, every request signed (HMAC-SHA256) ----------
+string Sign(string value) =>
+    Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(electroSecret), Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
+
+bool HasValidSignature(HttpRequest http, string signedValue) =>
+    http.Headers.TryGetValue("X-Signature", out var supplied) &&
+    CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(supplied.ToString()), Encoding.UTF8.GetBytes(Sign(signedValue)));
+
+app.MapPost("/electroco/v2/payments", async (HttpRequest http, ElectroPaymentV2Request request, MockState state) =>
+{
+    if (!HasValidSignature(http, $"{request.PaymentReference}|{request.MeterNo}|{request.AmountPiasters}"))
+        return Results.Json(new { error = "Invalid signature" }, statusCode: StatusCodes.Status401Unauthorized);
+
+    var behaviour = state.Get("electroco");
+    if (behaviour.Delay > TimeSpan.Zero) await Task.Delay(behaviour.Delay);
+
+    if (behaviour.Mode == "down") return Results.StatusCode(StatusCodes.Status500InternalServerError);
+    if (behaviour.Mode == "refuse")
+        return Results.Ok(new { result = "REJECTED", reasonCode = "EL2-404", reasonText = "Meter number not found" });
+
+    state.RecordPayment("electroco", request.PaymentReference, request.AmountPiasters / 100m);
+    return Results.Ok(new { result = "PAID", transactionId = "EC2-" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant() });
+});
+
+app.MapGet("/electroco/v2/bills/{meter}", (HttpRequest http, string meter, MockState state) =>
+{
+    if (!HasValidSignature(http, meter)) return Results.Json(new { error = "Invalid signature" }, statusCode: StatusCodes.Status401Unauthorized);
+    if (state.Get("electroco").Mode == "down") return Results.StatusCode(StatusCodes.Status500InternalServerError);
+
+    return MockState.ElectroHasBill(meter)
+        ? Results.Ok(new { meterNo = meter, amountDuePiasters = (long)(MockState.ElectroBillDue(meter) * 100m) })
+        : Results.NotFound(new { errorCode = "EL2-404" });
+});
+
+app.MapGet("/electroco/v2/payments/{reference}", (HttpRequest http, string reference, MockState state) =>
+{
+    if (!HasValidSignature(http, reference)) return Results.Json(new { error = "Invalid signature" }, statusCode: StatusCodes.Status401Unauthorized);
+
+    return state.Settlement("electroco").FirstOrDefault(r => r.Reference == reference) is { } record
+        ? Results.Ok(new { paymentReference = record.Reference, amountPiasters = (long)(record.Amount * 100m), receivedAt = record.AtUtc })
+        : Results.NotFound();
+});
+
+app.MapGet("/electroco/v2/settlement", (HttpRequest http, string date, MockState state) =>
+{
+    if (!HasValidSignature(http, date)) return Results.Json(new { error = "Invalid signature" }, statusCode: StatusCodes.Status401Unauthorized);
+
+    return Results.Ok(state.Settlement("electroco")
+        .Where(r => r.AtUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) == date)
+        .Select(r => new { paymentReference = r.Reference, amountPiasters = (long)(r.Amount * 100m), receivedAt = r.AtUtc }));
 });
 
 // ---------- AquaCo ----------
@@ -150,5 +212,6 @@ static string AquaResponse(string code, string message) =>
 
 public sealed record ModeRequest(string Mode, double? DelaySeconds);
 public sealed record ElectroPaymentRequest(string Reference, string MeterNumber, decimal Amount);
+public sealed record ElectroPaymentV2Request(string PaymentReference, string MeterNo, long AmountPiasters);
 public sealed record TopUpRequest(string Reference, string PhoneNumber, decimal Amount, string CallbackUrl);
 public sealed record TopUpCallback(string Reference, string Status, string? Reason);

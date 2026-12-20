@@ -5,9 +5,17 @@ using PayLink.Application.Payments;
 namespace PayLink.Infrastructure.Billers;
 
 // Adapter for ElectroCo (REST, JSON, amounts in pounds). Hides the protocol from Payment Processing.
-public sealed class ElectroCoGateway(HttpClient http) : IBillerGateway
+public sealed class ElectroCoGateway(HttpClient http) : IBillerGateway, IBillerReporting
 {
     public string BillerCode => "ELECTROCO";
+
+    private readonly JsonBillerReporting _reporting = new(http, "electroco");
+
+    public Task<BillerPaymentRecord?> FindPaymentAsync(string reference, CancellationToken cancellationToken) =>
+        _reporting.FindPaymentAsync(reference, cancellationToken);
+
+    public Task<IReadOnlyList<BillerPaymentRecord>> GetSettlementAsync(DateOnly date, CancellationToken cancellationToken) =>
+        _reporting.GetSettlementAsync(date, cancellationToken);
 
     public async Task<BillerPaymentResponse> PayAsync(BillerPaymentRequest request, CancellationToken cancellationToken)
     {

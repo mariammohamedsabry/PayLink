@@ -13,11 +13,7 @@ var connectionString = builder.Configuration.GetConnectionString("PayLink")
 builder.Services.AddInfrastructure(connectionString);
 
 // Biller integrations (adapters). Defaults match a local run; docker compose overrides them with Billers__* variables.
-builder.Services.AddBillerGateways(new BillerEndpoints(
-    builder.Configuration["Billers:ElectroCo:BaseUrl"] ?? "http://localhost:5100",
-    builder.Configuration["Billers:AquaCo:BaseUrl"] ?? "http://localhost:5100",
-    builder.Configuration["Billers:TopUpNet:BaseUrl"] ?? "http://localhost:5100",
-    builder.Configuration["Billers:TopUpNet:CallbackUrl"] ?? "http://localhost:8080/api/callbacks/topupnet"));
+builder.Services.AddBillerGateways(key => builder.Configuration[key]);
 
 builder.Services.AddPaymentProcessing(builder.Configuration);
 
@@ -38,6 +34,7 @@ app.MapAccountEndpoints();
 app.MapPaymentEndpoints();
 app.MapCallbackEndpoints();
 app.MapNotificationEndpoints();
+app.MapReconciliationEndpoints();
 app.MapDocsEndpoints();
 
 app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));

@@ -5,9 +5,17 @@ using PayLink.Application.Payments;
 namespace PayLink.Infrastructure.Billers;
 
 // Adapter for TopUpNet (REST, JSON, asynchronous). It only says "accepted"; the real result arrives later at the callback URL.
-public sealed class TopUpNetGateway(HttpClient http, string callbackUrl) : IBillerGateway
+public sealed class TopUpNetGateway(HttpClient http, string callbackUrl) : IBillerGateway, IBillerReporting
 {
     public string BillerCode => "TOPUPNET";
+
+    private readonly JsonBillerReporting _reporting = new(http, "topupnet");
+
+    public Task<BillerPaymentRecord?> FindPaymentAsync(string reference, CancellationToken cancellationToken) =>
+        _reporting.FindPaymentAsync(reference, cancellationToken);
+
+    public Task<IReadOnlyList<BillerPaymentRecord>> GetSettlementAsync(DateOnly date, CancellationToken cancellationToken) =>
+        _reporting.GetSettlementAsync(date, cancellationToken);
 
     public async Task<BillerPaymentResponse> PayAsync(BillerPaymentRequest request, CancellationToken cancellationToken)
     {

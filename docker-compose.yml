@@ -25,6 +25,8 @@ services:
       Billers__TopUpNet__BaseUrl: "http://mock-billers:8080"
       Billers__TopUpNet__CallbackUrl: "http://api:8080/api/callbacks/topupnet"
       Billers__TopUpNet__CallbackSecret: "${CALLBACK_SECRET:-dev-callback-secret}"
+      Billers__ElectroCo__ApiVersion: "2"
+      Billers__ElectroCo__SigningSecret: "${ELECTROCO_SECRET:-dev-electroco-secret}"
     ports:
       - "8080:8080"
 
@@ -35,5 +37,6 @@ services:
       dockerfile: src/PayLink.MockBillers/Dockerfile
     environment:
       CallbackSecret: "${CALLBACK_SECRET:-dev-callback-secret}"
+      ElectroCoSecret: "${ELECTROCO_SECRET:-dev-electroco-secret}"
     ports:
       - "5100:8080"

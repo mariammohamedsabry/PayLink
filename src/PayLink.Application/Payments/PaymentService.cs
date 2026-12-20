@@ -102,6 +102,7 @@ public sealed class PaymentService
         {
             // Hard case 2: no answer in time. Money stays held and the payment is never refunded automatically.
             payment.MarkUnknown();
+            payment.PlanStatusCheck(_options.UnknownRetryOffsets);
             await _payments.SaveAsync(payment, cancellationToken);
         }
         else if (response.Outcome == BillerOutcome.Confirmed)

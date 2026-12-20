@@ -5,6 +5,7 @@ using PayLink.Application.Fees;
 using PayLink.Application.Fraud;
 using PayLink.Application.Notifications;
 using PayLink.Application.Payments;
+using PayLink.Application.Reconciliation;
 using PayLink.Application.Wallet;
 using PayLink.Domain.Fees;
 
@@ -48,6 +49,12 @@ public static class PaymentProcessingRegistration
         services.AddScoped<NotificationDeliveryService>();
         services.AddScoped<NotificationQueryService>();
         services.AddHostedService<NotificationWorker>();
+
+        // Unknown payments are asked about again (1, 5, 15 minutes); reconciliation compares our payments with settlement files.
+        services.AddScoped<UnknownPaymentRetryService>();
+        services.AddHostedService<UnknownPaymentWorker>();
+        services.AddScoped<ReconciliationService>();
+        services.AddScoped<ReconciliationQueryService>();
 
         services.AddSingleton<IFeeCalculator>(_ => new FeeCalculator(
             new Dictionary<string, IFeeStrategy>

@@ -38,6 +38,10 @@ public class Payment
     public decimal TotalAmount => BillAmount + FeeAmount;
     public PaymentStatus Status { get; private set; }
     public string? FailureReason { get; private set; }
+
+    // An Unknown payment is asked about again after 1, 5 and 15 minutes (section 2.6); then it waits for reconciliation.
+    public int StatusChecks { get; private set; }
+    public DateTime? NextStatusCheckAt { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
     public IReadOnlyCollection<PaymentStatusChange> History => _history.AsReadOnly();
@@ -84,10 +88,39 @@ public class Payment
 
     public void Refund(string? reason = null) => MoveTo(PaymentStatus.Refunded, reason ?? "Hold released to the wallet");
 
+    // offsets are measured from the moment the payment became Unknown, e.g. 1, 5 and 15 minutes.
+    public void PlanStatusCheck(IReadOnlyList<TimeSpan> offsets)
+    {
+        if (Status != PaymentStatus.Unknown)
+            throw new InvalidOperationException("Only an Unknown payment is checked again.");
+
+        if (StatusChecks >= offsets.Count)
+        {
+            NextStatusCheckAt = null;
+            return;
+        }
+
+        var unknownSince = _history.Last(change => change.To == PaymentStatus.Unknown).ChangedAt;
+        NextStatusCheckAt = unknownSince + offsets[StatusChecks];
+    }
+
+    // The biller did not know the payment yet: count the check and plan the next one.
+    public void RecordStatusCheck(IReadOnlyList<TimeSpan> offsets)
+    {
+        if (Status != PaymentStatus.Unknown)
+            throw new InvalidOperationException("Only an Unknown payment is checked again.");
+
+        StatusChecks++;
+        UpdatedAt = DateTime.UtcNow;
+        PlanStatusCheck(offsets);
+    }
+
     private void MoveTo(PaymentStatus next, string reason)
     {
         if (!PaymentLifecycle.CanTransition(Status, next))
             throw new InvalidPaymentTransitionException(Status, next);
+
+        if (next != PaymentStatus.Unknown) NextStatusCheckAt = null;
 
         _history.Add(new PaymentStatusChange(Status, next, reason));
         Status = next;
