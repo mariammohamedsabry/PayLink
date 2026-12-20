@@ -13,8 +13,9 @@
 - **Step 3 (this drop):** `PayLink.MockBillers` (ElectroCo JSON, AquaCo XML, TopUpNet async + callback; each can be told to fail via `/admin/{biller}/mode`), three adapters in `Infrastructure/Billers`, gateway tests, compose service `mock-billers`, API wiring. Hard cases 2, 3, 6 verified over real HTTP.
 - **Step 4 (this drop):** customer API: register, wallet, history, top-up, bill inquiry (live + local quote), pay with `Idempotency-Key`, payment list/detail, support lookup, TopUpNet callback (shared secret), upgrade to verified, OpenAPI at `/openapi/v1.json` + Swagger UI at `/docs`. `CustomerPaymentService` validates inputs and limits from the biller catalog. Fees and limits come from `appsettings.json`. `PaymentService` now resolves the biller integration before holding money.
 - **Step 5 (this drop, tests first):** fraud checks as a chain (blocked account, daily limit, velocity -> 10 minute block), support block/unblock, agent commission (40% of the fee, credited to the agent wallet when the payment completes), notifications (observer queues SMS + push, background worker delivers and retries 3 times, then Undelivered), agent registration, provider outage switch for the demo. Hard case 5 covered by a test and checked over HTTP.
+- **Step 6 (this drop):** ElectroCo API v2 change request (`ElectroCoV2Gateway`, chosen by `Billers:ElectroCo:ApiVersion`), re-query of Unknown payments after 1, 5 and 15 minutes (`UnknownPaymentRetryService` + worker), reconciliation against settlement files with a stored report (`ReconciliationService`, admin endpoints; hard case 7), test for hard case 8 (a new biller is only an adapter). Biller settings now come from configuration through one lookup, so `Program.cs` does not change when a biller changes.
 
 ## Next
 4b. API integration tests on SQL Server (WebApplicationFactory) once CI has a database service.
-5b. Unknown re-query (retry at 1, 5, 15 minutes), audit log (FR-25), Reconciliation (hard case 7).
+5b. Audit log (FR-25).
 6. CI: coverage + images + deploy; ADRs; ElectroCo v2 change; report; demo.

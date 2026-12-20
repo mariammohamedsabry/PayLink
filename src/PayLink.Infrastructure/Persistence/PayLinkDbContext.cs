@@ -4,6 +4,7 @@ using PayLink.Domain.Wallet;
 using PayLink.Domain.Billers;
 using PayLink.Domain.Payments;
 using PayLink.Domain.Notifications;
+using PayLink.Domain.Reconciliation;
 
 namespace PayLink.Infrastructure.Persistence;
 
@@ -24,6 +25,7 @@ public class PayLinkDbContext : DbContext
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<PaymentStatusChange> PaymentStatusChanges => Set<PaymentStatusChange>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<ReconciliationRun> ReconciliationRuns => Set<ReconciliationRun>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -209,6 +211,9 @@ public class PayLinkDbContext : DbContext
             entity.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20).IsRequired();
             entity.HasIndex(x => x.Status);
             entity.Property(x => x.FailureReason).HasColumnName("failure_reason").HasMaxLength(255);
+            entity.Property(x => x.StatusChecks).HasColumnName("status_checks").IsRequired();
+            entity.Property(x => x.NextStatusCheckAt).HasColumnName("next_status_check_at");
+            entity.HasIndex(x => new { x.Status, x.NextStatusCheckAt });
             entity.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
             entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
             entity.HasOne<User>().WithMany().HasForeignKey(x => x.CustomerUserId).OnDelete(DeleteBehavior.Restrict);
@@ -234,6 +239,42 @@ public class PayLinkDbContext : DbContext
             entity.Property(x => x.To).HasColumnName("to_status").HasConversion<string>().HasMaxLength(20).IsRequired();
             entity.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(255);
             entity.Property(x => x.ChangedAt).HasColumnName("changed_at").IsRequired();
+        });
+
+        modelBuilder.Entity<ReconciliationRun>(entity =>
+        {
+            entity.ToTable("reconciliation_runs");
+            entity.HasKey(x => x.RunId);
+            entity.Property(x => x.RunId).HasColumnName("run_id");
+            entity.Property(x => x.BillerCode).HasColumnName("biller_code").HasMaxLength(30).IsRequired();
+            entity.Property(x => x.ReportDate).HasColumnName("report_date").HasColumnType("date").IsRequired();
+            entity.Property(x => x.RunAt).HasColumnName("run_at").IsRequired();
+            entity.Property(x => x.CheckedCount).HasColumnName("checked_count").IsRequired();
+            entity.HasIndex(x => new { x.BillerCode, x.ReportDate });
+            entity.HasMany(x => x.Differences)
+                .WithOne()
+                .HasForeignKey(x => x.RunId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.Navigation(x => x.Differences)
+                .HasField("_differences")
+                .UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+
+        modelBuilder.Entity<ReconciliationDifference>(entity =>
+        {
+            entity.ToTable("reconciliation_differences");
+            entity.HasKey(x => x.DifferenceId);
+            entity.Property(x => x.DifferenceId).HasColumnName("difference_id");
+            entity.Property(x => x.RunId).HasColumnName("run_id").IsRequired();
+            entity.Property(x => x.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(40).IsRequired();
+            entity.Property(x => x.Reference).HasColumnName("reference").HasMaxLength(30).IsRequired();
+            entity.HasIndex(x => x.Reference);
+            entity.Property(x => x.LocalStatus).HasColumnName("local_status").HasMaxLength(20);
+            entity.Property(x => x.LocalAmount).HasColumnName("local_amount").HasPrecision(18, 2);
+            entity.Property(x => x.BillerAmount).HasColumnName("biller_amount").HasPrecision(18, 2);
+            entity.Property(x => x.Action).HasColumnName("action").HasConversion<string>().HasMaxLength(30).IsRequired();
+            entity.Property(x => x.Note).HasColumnName("note").HasMaxLength(255).IsRequired();
+            entity.Property(x => x.ReviewStatus).HasColumnName("review_status").HasConversion<string>().HasMaxLength(10).IsRequired();
         });
 
         modelBuilder.Entity<Notification>(entity =>

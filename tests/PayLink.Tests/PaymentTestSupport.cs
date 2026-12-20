@@ -12,8 +12,25 @@ internal sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
 
 internal sealed class ScriptedBillerGateway(
     string billerCode,
-    Func<BillerPaymentRequest, CancellationToken, Task<BillerPaymentResponse>> script) : IBillerGateway
+    Func<BillerPaymentRequest, CancellationToken, Task<BillerPaymentResponse>> script) : IBillerGateway, IBillerReporting
 {
+    // What the biller says it received (its settlement file) and whether asking it fails.
+    public List<BillerPaymentRecord> Records { get; } = [];
+    public bool ReportingFails { get; set; }
+
+    public Task<BillerPaymentRecord?> FindPaymentAsync(string reference, CancellationToken cancellationToken)
+    {
+        if (ReportingFails) throw new HttpRequestException("The biller is not answering.");
+        return Task.FromResult(Records.FirstOrDefault(r => r.Reference == reference));
+    }
+
+    public Task<IReadOnlyList<BillerPaymentRecord>> GetSettlementAsync(DateOnly date, CancellationToken cancellationToken)
+    {
+        if (ReportingFails) throw new HttpRequestException("The biller is not answering.");
+        return Task.FromResult<IReadOnlyList<BillerPaymentRecord>>(
+            Records.Where(r => DateOnly.FromDateTime(r.AtUtc) == date).ToList());
+    }
+
     private int _calls;
     public string BillerCode => billerCode;
     public int Calls => _calls;
@@ -52,6 +69,21 @@ internal sealed class InMemoryPaymentRepository : IPaymentRepository
             _payments.Add(payment);
             return Task.FromResult((payment, true));
         }
+    }
+
+    public Task<IReadOnlyList<Payment>> GetDueStatusChecksAsync(DateTime nowUtc, int maxCount, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<Payment>>(
+                _payments.Where(p => p.Status == PaymentStatus.Unknown && p.NextStatusCheckAt <= nowUtc).Take(maxCount).ToList());
+    }
+
+    public Task<IReadOnlyList<Payment>> ListSentToBillerAsync(string billerCode, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken)
+    {
+        PaymentStatus[] sent = [PaymentStatus.SentToBiller, PaymentStatus.Completed, PaymentStatus.Failed, PaymentStatus.Refunded, PaymentStatus.Unknown];
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<Payment>>(_payments
+                .Where(p => p.BillerCode == billerCode && p.CreatedAt >= fromUtc && p.CreatedAt < toUtc && sent.Contains(p.Status)).ToList());
     }
 
     public Task<IReadOnlyList<Payment>> ListByCustomerAsync(long customerUserId, CancellationToken cancellationToken)
@@ -291,4 +323,24 @@ internal sealed class FakeProfileRepository(params PayLink.Domain.Accounts.Custo
         Saves++;
         return Task.CompletedTask;
     }
+}
+
+internal sealed class InMemoryReconciliationStore : PayLink.Application.Abstractions.IReconciliationStore
+{
+    private readonly List<PayLink.Domain.Reconciliation.ReconciliationRun> _runs = [];
+    public IReadOnlyList<PayLink.Domain.Reconciliation.ReconciliationRun> All => _runs;
+
+    public Task AddAsync(PayLink.Domain.Reconciliation.ReconciliationRun run, CancellationToken ct)
+    {
+        _runs.Add(run);
+        return Task.CompletedTask;
+    }
+
+    public Task<PayLink.Domain.Reconciliation.ReconciliationRun?> GetAsync(long runId, CancellationToken ct) =>
+        Task.FromResult(_runs.FirstOrDefault(r => r.RunId == runId));
+
+    public Task<IReadOnlyList<PayLink.Domain.Reconciliation.ReconciliationRun>> ListAsync(int maxCount, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PayLink.Domain.Reconciliation.ReconciliationRun>>(_runs.Take(maxCount).ToList());
+
+    public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
 }

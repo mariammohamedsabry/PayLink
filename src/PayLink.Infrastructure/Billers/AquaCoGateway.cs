@@ -6,9 +6,17 @@ using PayLink.Application.Payments;
 namespace PayLink.Infrastructure.Billers;
 
 // Adapter for AquaCo (SOAP-style XML over HTTP, its own field names and error codes).
-public sealed class AquaCoGateway(HttpClient http) : IBillerGateway
+public sealed class AquaCoGateway(HttpClient http) : IBillerGateway, IBillerReporting
 {
     public string BillerCode => "AQUACO";
+
+    private readonly JsonBillerReporting _reporting = new(http, "aquaco");
+
+    public Task<BillerPaymentRecord?> FindPaymentAsync(string reference, CancellationToken cancellationToken) =>
+        _reporting.FindPaymentAsync(reference, cancellationToken);
+
+    public Task<IReadOnlyList<BillerPaymentRecord>> GetSettlementAsync(DateOnly date, CancellationToken cancellationToken) =>
+        _reporting.GetSettlementAsync(date, cancellationToken);
 
     public async Task<BillerPaymentResponse> PayAsync(BillerPaymentRequest request, CancellationToken cancellationToken)
     {

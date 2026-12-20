@@ -9,4 +9,8 @@ public sealed class PaymentOptions
 
     // An agent earns 40% of PayLink's service fee on a payment made at the agent's terminal.
     public decimal AgentCommissionRate { get; init; } = 0.40m;
+
+    // An Unknown payment is asked about again 1, 5 and 15 minutes after it became Unknown, then it waits for reconciliation.
+    public IReadOnlyList<TimeSpan> UnknownRetryOffsets { get; init; } =
+        [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15)];
 }

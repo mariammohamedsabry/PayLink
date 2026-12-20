@@ -34,6 +34,25 @@ public sealed class PaymentRepository(PayLinkDbContext dbContext) : IPaymentRepo
             .Include(p => p.History)
             .SingleOrDefaultAsync(p => p.Reference == reference, cancellationToken);
 
+    // Statuses of payments that were actually sent to the biller (the others never left PayLink).
+    private static readonly PaymentStatus[] SentStatuses =
+        [PaymentStatus.SentToBiller, PaymentStatus.Completed, PaymentStatus.Failed, PaymentStatus.Refunded, PaymentStatus.Unknown];
+
+    public async Task<IReadOnlyList<Payment>> GetDueStatusChecksAsync(DateTime nowUtc, int maxCount, CancellationToken cancellationToken) =>
+        await dbContext.Payments
+            .Include(p => p.History)
+            .Where(p => p.Status == PaymentStatus.Unknown && p.NextStatusCheckAt <= nowUtc)
+            .OrderBy(p => p.NextStatusCheckAt)
+            .Take(maxCount)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Payment>> ListSentToBillerAsync(
+        string billerCode, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken) =>
+        await dbContext.Payments
+            .Include(p => p.History)
+            .Where(p => p.BillerCode == billerCode && p.CreatedAt >= fromUtc && p.CreatedAt < toUtc && SentStatuses.Contains(p.Status))
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<Payment>> ListByCustomerAsync(long customerUserId, CancellationToken cancellationToken) =>
         await dbContext.Payments
             .AsNoTracking()

@@ -24,6 +24,7 @@ public static class DependencyInjection
         services.AddScoped<IFraudDataSource, FraudDataSource>();
         services.AddScoped<IAgentDirectory, AgentDirectory>();
         services.AddScoped<INotificationStore, NotificationStore>();
+        services.AddScoped<IReconciliationStore, ReconciliationStore>();
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
 
         // Simulated notification providers (SMS, push, email); the demo can switch one of them "down".
