@@ -1,9 +1,13 @@
+name: paylink
+
 services:
   db:
     image: mcr.microsoft.com/mssql/server:2022-latest
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Copy .env.example to .env first}
+    volumes:
+      - db-data:/var/opt/mssql   # keeps the data when the stack is redeployed
     healthcheck:
       test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" -b -o /dev/null"]
       interval: 10s
@@ -13,6 +17,7 @@ services:
 
   api:
     build: .
+    image: paylink-api:${PAYLINK_TAG:-local}
     depends_on:
       db:
         condition: service_healthy
@@ -35,8 +40,12 @@ services:
     build:
       context: .
       dockerfile: src/PayLink.MockBillers/Dockerfile
+    image: paylink-mock-billers:${PAYLINK_TAG:-local}
     environment:
       CallbackSecret: "${CALLBACK_SECRET:-dev-callback-secret}"
       ElectroCoSecret: "${ELECTROCO_SECRET:-dev-electroco-secret}"
     ports:
       - "5100:8080"
+
+volumes:
+  db-data:
