@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-IMAGES=(paylink-api paylink-mock-billers)
+IMAGES=(paylink-api paylink-worker paylink-mock-billers)
 for img in "${IMAGES[@]}"; do
   docker image inspect "$img:previous" >/dev/null 2>&1 || {
     echo "No previous image for $img. Nothing to roll back to." >&2

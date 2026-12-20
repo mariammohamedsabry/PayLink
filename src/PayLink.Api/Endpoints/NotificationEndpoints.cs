@@ -1,6 +1,7 @@
+using PayLink.Application.Abstractions;
+using PayLink.Application.Messaging;
 using PayLink.Application.Notifications;
 using PayLink.Domain.Notifications;
-using PayLink.Infrastructure.Notifications;
 
 namespace PayLink.Api.Endpoints;
 
@@ -16,15 +17,17 @@ public static class NotificationEndpoints
             .WithSummary("Messages sent to the customer with their delivery status: Pending, Sent or Undelivered (FR-22, FR-23)");
 
         // For tests and the demo: switch a simulated provider (SMS, push, email) down or up again.
-        app.MapPost("/api/admin/simulate/provider-outage", (ProviderOutageBody body, SimulatedProviders providers,
-            HttpContext context, IConfiguration configuration) =>
-            ApiErrors.AdminTry(context, configuration, () =>
+        // The messages are delivered by the worker service, so the request travels there as an event.
+        app.MapPost("/api/admin/simulate/provider-outage", (ProviderOutageBody body, IMessagePublisher publisher,
+            HttpContext context, IConfiguration configuration, CancellationToken ct) =>
+            ApiErrors.AdminTry(context, configuration, async () =>
             {
-                providers.SetDown(body.Channel, body.Down);
-                return Task.FromResult(Results.Ok(new { channel = body.Channel, down = providers.IsDown(body.Channel) }));
+                await publisher.PublishAsync(EventRoutingKeys.ProviderOutageRequested,
+                    EventJson.Serialize(new ProviderOutageRequested(body.Channel.ToString(), body.Down)), ct);
+                return Results.Accepted(value: new { channel = body.Channel, down = body.Down, status = "requested" });
             }))
             .WithTags("Administration")
-            .WithSummary("Simulate a notification provider outage (hard case 5)");
+            .WithSummary("Simulate a notification provider outage (hard case 5); applied by the worker service");
 
         return app;
     }

@@ -61,7 +61,7 @@ jobs:
       - name: Check the compose file
         run: docker compose config --quiet
 
-      - name: Build images (api and mock billers)
+      - name: Build images (api, worker and mock billers)
         env:
           PAYLINK_TAG: ${{ github.sha }}
         run: docker compose build

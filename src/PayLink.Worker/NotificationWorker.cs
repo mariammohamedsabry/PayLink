@@ -1,15 +1,26 @@
 using PayLink.Application.Notifications;
 
-namespace PayLink.Api;
+namespace PayLink.Worker;
 
 // Delivers pending notifications every few seconds and retries failed ones (FR-23).
+// Moved from the API to the worker service: the messages are queued by the events, delivered here.
 public sealed class NotificationWorker(
     IServiceScopeFactory scopeFactory,
     NotificationOptions options,
+    SchemaReadyGate gate,
     ILogger<NotificationWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        try
+        {
+            await gate.WaitAsync(stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -25,7 +36,6 @@ public sealed class NotificationWorker(
             }
             catch (Exception ex)
             {
-                // Typically the database is not ready yet (the app is starting); try again on the next round.
                 logger.LogWarning(ex, "A notification delivery pass failed");
                 try { await Task.Delay(options.PollInterval, stoppingToken); }
                 catch (OperationCanceledException) { break; }

@@ -1,3 +1,4 @@
+using PayLink.Application.Messaging;
 using PayLink.Application.Payments;
 
 namespace PayLink.Api.Endpoints;
@@ -14,6 +15,7 @@ internal static class ApiErrors
         catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
         catch (KeyNotFoundException ex) { return Results.NotFound(new { error = ex.Message }); }
         catch (BillerUnavailableException ex) { return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status503ServiceUnavailable); }
+        catch (MessageBusUnavailableException ex) { return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status503ServiceUnavailable); }
         catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
     }
 

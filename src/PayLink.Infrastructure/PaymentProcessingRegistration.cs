@@ -1,8 +1,10 @@
 using System.Globalization;
+using Microsoft.Extensions.DependencyInjection;
 using PayLink.Application.Accounts;
 using PayLink.Application.Abstractions;
 using PayLink.Application.Fees;
 using PayLink.Application.Fraud;
+using PayLink.Application.Messaging;
 using PayLink.Application.Notifications;
 using PayLink.Application.Payments;
 using PayLink.Application.Reconciliation;
@@ -10,16 +12,16 @@ using PayLink.Application.Settings;
 using PayLink.Application.Wallet;
 using PayLink.Infrastructure.Persistence;
 
-namespace PayLink.Api;
+namespace PayLink.Infrastructure;
 
 public static class PaymentProcessingRegistration
 {
     // Business rules (section 2.6 of the brief) come from configuration, not from code. The fee and limit values an
     // administrator may edit (FR-24) are read through SettingsCache: appsettings.json plus the changes stored in the database.
     // Their option objects are scoped, so every request builds them from the current values.
-    public static IServiceCollection AddPaymentProcessing(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddPaymentProcessing(this IServiceCollection services, Func<string, string?> setting)
     {
-        services.AddSingleton(new SettingsCache(key => configuration[key]));
+        services.AddSingleton(new SettingsCache(setting));
         services.AddScoped(sp => RuntimeSettings.BuildPaymentOptions(sp.GetRequiredService<SettingsCache>().Get));
         services.AddScoped<SettingsService>();
 
@@ -30,23 +32,26 @@ public static class PaymentProcessingRegistration
         services.AddScoped<IFraudCheck>(sp => new FraudChain(
             sp.GetRequiredService<IFraudDataSource>(), sp.GetRequiredService<FraudOptions>(), sp.GetRequiredService<TimeProvider>()));
 
-        // Notifications: an observer queues the messages, a background worker delivers them and retries failures.
+        // Notifications and reconciliation are event-driven: the observer writes the outcome of a payment to the outbox, the relay
+        // (in the API) sends it to RabbitMQ, and the worker service consumes it: it queues the messages, delivers them and retries failures.
         services.AddSingleton(new NotificationOptions
         {
-            RetryDelays = (configuration["Notifications:RetryDelaysSeconds"] ?? "10,30,120")
+            RetryDelays = (setting("Notifications:RetryDelaysSeconds") ?? "10,30,120")
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Select(seconds => TimeSpan.FromSeconds(double.Parse(seconds, CultureInfo.InvariantCulture)))
                 .ToArray(),
-            PollInterval = TimeSpan.FromSeconds((double)Decimal(configuration, "Notifications:PollSeconds"))
+            PollInterval = TimeSpan.FromSeconds((double)Decimal(setting, "Notifications:PollSeconds"))
         });
-        services.AddScoped<IPaymentObserver, PaymentNotificationObserver>();
+        services.AddScoped<IPaymentObserver, PaymentEventObserver>();
+        services.AddScoped<OutboxRelayService>();
+        services.AddScoped<PaymentNotificationObserver>();
+        services.AddScoped<PaymentOutcomeHandler>();
+        services.AddScoped<ReconciliationRequestHandler>();
         services.AddScoped<NotificationDeliveryService>();
         services.AddScoped<NotificationQueryService>();
-        services.AddHostedService<NotificationWorker>();
 
-        // Unknown payments are asked about again (1, 5, 15 minutes); reconciliation compares our payments with settlement files.
+        // Unknown payments are asked about again (1, 5, 15 minutes, by the API's UnknownPaymentWorker); reconciliation compares our payments with settlement files.
         services.AddScoped<UnknownPaymentRetryService>();
-        services.AddHostedService<UnknownPaymentWorker>();
         services.AddScoped<ReconciliationService>();
         services.AddScoped<ReconciliationQueryService>();
 
@@ -62,8 +67,8 @@ public static class PaymentProcessingRegistration
         return services;
     }
 
-    private static decimal Decimal(IConfiguration configuration, string key) =>
+    private static decimal Decimal(Func<string, string?> setting, string key) =>
         decimal.Parse(
-            configuration[key] ?? throw new InvalidOperationException($"Configuration value '{key}' is missing."),
+            setting(key) ?? throw new InvalidOperationException($"Configuration value '{key}' is missing."),
             NumberStyles.Number, CultureInfo.InvariantCulture);
 }

@@ -14,6 +14,7 @@ docker compose up --build
 - API and Swagger UI: http://localhost:8080/docs (OpenAPI JSON: http://localhost:8080/openapi/v1.json)
 - Health: http://localhost:8080/health and http://localhost:8080/health/db
 - Mock billers: http://localhost:5100 (make one fail on purpose with `POST /admin/{biller}/mode`)
+- RabbitMQ management UI: http://localhost:15672 (user `paylink`, password from `.env`, default `paylink-dev`): see the queues, the messages and the dead-letter queue
 
 ## Test
 
@@ -33,10 +34,11 @@ Every push builds, lints, tests, reports coverage and builds the Docker images. 
 | `src/PayLink.Domain` | entities, payment life cycle, fee strategies, money type |
 | `src/PayLink.Application` | use cases, fraud rules, notification and reconciliation services, ports |
 | `src/PayLink.Infrastructure` | SQL Server persistence and migrations, biller adapters |
-| `src/PayLink.Api` | REST endpoints, background workers |
+| `src/PayLink.Api` | REST endpoints, outbox relay, status checks of Unknown payments |
+| `src/PayLink.Worker` | worker service: consumes the events from RabbitMQ (notifications, reconciliation), delivers and retries messages |
 | `src/PayLink.MockBillers` | the three mock billers |
 | `tests/PayLink.Tests` | unit and application tests |
-| `docs/` | requirements, design diagrams, prompt log, deployment notes |
+| `docs/` | requirements, design diagrams, architecture decision records (`docs/adr`), prompt log, deployment notes |
 | `scripts/` | deploy, rollback, health check, coverage check |
 
 Contributing rules: [CONTRIBUTING.md](CONTRIBUTING.md).

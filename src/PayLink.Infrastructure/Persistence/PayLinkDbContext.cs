@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using PayLink.Application.Abstractions;
 using PayLink.Domain.Audit;
+using PayLink.Domain.Messaging;
 using PayLink.Domain.Accounts;
 using PayLink.Domain.Wallet;
 using PayLink.Domain.Billers;
@@ -35,6 +36,7 @@ public class PayLinkDbContext : DbContext
     public DbSet<ReconciliationRun> ReconciliationRuns => Set<ReconciliationRun>();
     public DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
     public DbSet<SettingOverride> SettingOverrides => Set<SettingOverride>();
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
     // FR-25 / NFR-05: every new journal transaction (every money movement) gets an audit record in the same save,
     // so a movement cannot be committed without its who, when and why.
@@ -357,6 +359,21 @@ public class PayLinkDbContext : DbContext
             entity.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
             entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
             entity.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Events waiting to be sent to the message broker (outbox pattern).
+        modelBuilder.Entity<OutboxMessage>(entity =>
+        {
+            entity.ToTable("outbox_messages");
+            entity.HasKey(x => x.OutboxMessageId);
+            entity.Property(x => x.OutboxMessageId).HasColumnName("outbox_message_id");
+            entity.Property(x => x.RoutingKey).HasColumnName("routing_key").HasMaxLength(100).IsRequired();
+            entity.Property(x => x.Payload).HasColumnName("payload").IsRequired();
+            entity.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
+            entity.Property(x => x.PublishedAt).HasColumnName("published_at");
+            entity.HasIndex(x => x.PublishedAt);
+            entity.Property(x => x.Attempts).HasColumnName("attempts").IsRequired();
+            entity.Property(x => x.LastError).HasColumnName("last_error").HasMaxLength(255);
         });
 
         // A hold belongs to exactly one payment (the unique index on holds.payment_id already exists).
