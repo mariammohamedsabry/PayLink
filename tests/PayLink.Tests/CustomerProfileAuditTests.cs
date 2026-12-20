@@ -1,4 +1,5 @@
 using PayLink.Application.Abstractions;
+using PayLink.Application.Fraud;
 using PayLink.Application.Accounts;
 using PayLink.Domain.Accounts;
 using PayLink.Domain.Audit;
@@ -13,7 +14,7 @@ public class CustomerProfileAuditTests
     {
         var profile = new CustomerProfile(42);
         var audit = new FakeAuditLog();
-        var service = new CustomerProfileService(new FakeProfileRepository(profile), audit);
+        var service = new CustomerProfileService(new FakeProfileRepository(profile), audit, new FraudOptions());
 
         await service.BlockAsync(42, "support:7", "Suspicious velocity");
 
@@ -33,7 +34,7 @@ public class CustomerProfileAuditTests
         profile.Block();
         var audit = new FakeAuditLog();
 
-        await new CustomerProfileService(new FakeProfileRepository(profile), audit).UnblockAsync(42, "support:7", "Customer verified by phone");
+        await new CustomerProfileService(new FakeProfileRepository(profile), audit, new FraudOptions()).UnblockAsync(42, "support:7", "Customer verified by phone");
 
         Assert.Equal(AccountStatus.Active, profile.Status);
         var record = Assert.Single(audit.Records);
@@ -47,7 +48,7 @@ public class CustomerProfileAuditTests
         var profile = new CustomerProfile(42);
         var audit = new FakeAuditLog();
 
-        await new CustomerProfileService(new FakeProfileRepository(profile), audit).UpgradeToVerifiedAsync(42, "support:7", "ID checked at the branch");
+        await new CustomerProfileService(new FakeProfileRepository(profile), audit, new FraudOptions()).UpgradeToVerifiedAsync(42, "support:7", "ID checked at the branch");
 
         Assert.Equal(VerificationLevel.Verified, profile.VerificationLevel);
         var record = Assert.Single(audit.Records);
@@ -63,7 +64,7 @@ public class CustomerProfileAuditTests
         var audit = new FakeAuditLog();
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            new CustomerProfileService(repository, audit).BlockAsync(42, "support:7", "  "));
+            new CustomerProfileService(repository, audit, new FraudOptions()).BlockAsync(42, "support:7", "  "));
 
         Assert.Equal(AccountStatus.Active, profile.Status);
         Assert.Equal(0, repository.Saves);
@@ -76,7 +77,7 @@ public class CustomerProfileAuditTests
         var audit = new FakeAuditLog();
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
-            new CustomerProfileService(new FakeProfileRepository(), audit).BlockAsync(99, "support:7", "Suspicious velocity"));
+            new CustomerProfileService(new FakeProfileRepository(), audit, new FraudOptions()).BlockAsync(99, "support:7", "Suspicious velocity"));
 
         Assert.Empty(audit.Records);
     }

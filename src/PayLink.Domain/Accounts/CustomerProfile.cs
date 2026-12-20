@@ -17,8 +17,6 @@ public class CustomerProfile
     public AccountStatus Status { get; private set; }
     public DateTime? BlockedUntil { get; private set; }
 
-    public decimal DailyPaymentLimit => VerificationLevel == VerificationLevel.Verified ? 30000m : 5000m;
-
     public void UpgradeToVerified() => VerificationLevel = VerificationLevel.Verified;
 
     public void Block(DateTime? until = null)

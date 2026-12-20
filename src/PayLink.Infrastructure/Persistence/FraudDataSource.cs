@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using PayLink.Application.Abstractions;
 using PayLink.Application.Fraud;
-using PayLink.Domain.Accounts;
 using PayLink.Domain.Payments;
 
 namespace PayLink.Infrastructure.Persistence;
@@ -21,8 +20,7 @@ public sealed class FraudDataSource(PayLinkDbContext dbContext, FraudOptions opt
         if (profile is null) return null;
 
         // FR-24: the daily limit is the value in force now (an administrator can change it), not a number fixed in the code.
-        var dailyLimit = profile.VerificationLevel == VerificationLevel.Verified ? options.DailyLimitVerified : options.DailyLimitBasic;
-        return new CustomerRiskProfile(profile.Status, profile.BlockedUntil, dailyLimit);
+        return new CustomerRiskProfile(profile.Status, profile.BlockedUntil, options.DailyLimitFor(profile.VerificationLevel));
     }
 
     public Task<decimal> GetCommittedTotalSinceAsync(long customerUserId, DateTime sinceUtc, CancellationToken cancellationToken) =>

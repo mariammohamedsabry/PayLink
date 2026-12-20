@@ -1,4 +1,5 @@
 using PayLink.Application.Abstractions;
+using PayLink.Domain.Accounts;
 
 namespace PayLink.Application.Fraud;
 
@@ -20,6 +21,8 @@ public sealed class FraudOptions
     // Section 2.6 daily limits (FR-24: editable at run time). Bill amounts only, fees excluded.
     public decimal DailyLimitBasic { get; init; } = 5_000m;
     public decimal DailyLimitVerified { get; init; } = 30_000m;
+
+    public decimal DailyLimitFor(VerificationLevel level) => level == VerificationLevel.Verified ? DailyLimitVerified : DailyLimitBasic;
 }
 
 public interface IFraudCheck
