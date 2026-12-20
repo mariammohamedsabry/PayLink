@@ -1,0 +1,277 @@
+@startuml
+title PayLink - ER Diagram (Phase 2, as implemented: SQL Server 2022, EF Core model)
+scale max 4000 width
+hide circle
+skinparam linetype ortho
+skinparam classAttributeIconSize 0
+
+' Generated from src/PayLink.Infrastructure/Persistence/Migrations/PayLinkDbContextModelSnapshot.cs
+' so that the diagram matches the database exactly (18 tables).
+' Conventions:
+'  * = NOT NULL, <<PK>> primary key, <<FK>> foreign key, <<UQ>> unique
+'  All money columns are DECIMAL(18,2) in EGP (never float).
+'  No balance column exists anywhere: balances are derived from ledger_entries.
+'  Relationship ends: ||--o{ = one to many, ||--o| = one to zero-or-one.
+'  Foreign keys that are not marked * are optional (NULL allowed).
+
+package "Accounts and Wallet" {
+
+  entity "users" as users {
+    * user_id : BIGINT <<PK>>
+    --
+    * created_at : DATETIME2
+    email : NVARCHAR(150)
+    * full_name : NVARCHAR(150)
+    * password_hash : NVARCHAR(255)
+    * phone_number : NVARCHAR(20) <<UQ>>
+    * role : NVARCHAR(20)
+  }
+
+  entity "customer_profiles" as customer_profiles {
+    * user_id : BIGINT <<PK>> <<FK>>
+    --
+    blocked_until : DATETIME2
+    * account_status : NVARCHAR(10)
+    * verification_level : NVARCHAR(10)
+  }
+
+  entity "wallets" as wallets {
+    * wallet_id : BIGINT <<PK>>
+    --
+    * created_at : DATETIME2
+    * currency : CHAR(3)
+    * owner_user_id : BIGINT <<FK>> <<UQ>>
+  }
+
+  entity "journal_transactions" as journal_transactions {
+    * journal_id : BIGINT <<PK>>
+    --
+    * posted_at : DATETIME2
+    * reason : NVARCHAR(255)
+    * transaction_type : NVARCHAR(30)
+  }
+
+  entity "ledger_entries" as ledger_entries {
+    * entry_id : BIGINT <<PK>>
+    --
+    * account_category : NVARCHAR(30)
+    * amount : DECIMAL(18,2)
+    * direction : CHAR(1)
+    * journal_id : BIGINT <<FK>>
+    wallet_id : BIGINT <<FK>>
+  }
+
+  entity "holds" as holds {
+    * hold_id : BIGINT <<PK>>
+    --
+    * amount : DECIMAL(18,2)
+    * created_at : DATETIME2
+    * payment_id : BIGINT <<FK>> <<UQ>>
+    released_at : DATETIME2
+    * status : NVARCHAR(15)
+    * wallet_id : BIGINT <<FK>>
+  }
+
+  entity "top_ups" as top_ups {
+    * top_up_id : BIGINT <<PK>>
+    --
+    agent_user_id : BIGINT <<FK>>
+    * amount : DECIMAL(18,2)
+    * journal_id : BIGINT <<FK>> <<UQ>>
+    * method : NVARCHAR(20)
+    * requested_at : DATETIME2
+    * status : NVARCHAR(15)
+    * wallet_id : BIGINT <<FK>>
+  }
+
+}
+
+package "Biller Catalog" {
+
+  entity "billers" as billers {
+    * biller_id : BIGINT <<PK>>
+    --
+    * code : NVARCHAR(30) <<UQ>>
+    * created_at : DATETIME2
+    description : NVARCHAR(500)
+    * is_active : BIT
+    * name : NVARCHAR(100)
+    updated_at : DATETIME2
+  }
+
+  entity "biller_services" as biller_services {
+    * biller_service_id : BIGINT <<PK>>
+    --
+    * biller_id : BIGINT <<FK>>
+    * code : NVARCHAR(30)
+    * created_at : DATETIME2
+    * currency : CHAR(3)
+    * inquiry_mode : NVARCHAR(20)
+    * is_active : BIT
+    * maximum_amount : DECIMAL(18,2)
+    * minimum_amount : DECIMAL(18,2)
+    * name : NVARCHAR(100)
+    updated_at : DATETIME2
+    ..
+    unique (biller_id, code)
+    check: minimum_amount >= 5 AND maximum_amount <= 10000 AND minimum_amount <= maximum_amount
+  }
+
+  entity "service_input_fields" as service_input_fields {
+    * service_input_field_id : BIGINT <<PK>>
+    --
+    * biller_service_id : BIGINT <<FK>>
+    * display_order : INT
+    * field_type : NVARCHAR(10)
+    * is_active : BIT
+    * is_required : BIT
+    * label : NVARCHAR(100)
+    max_length : INT
+    min_length : INT
+    * name : NVARCHAR(50)
+    validation_pattern : NVARCHAR(250)
+    ..
+    unique (biller_service_id, name)
+    check: (min_length IS NULL OR min_length >= 0) AND (max_length IS NULL OR max_length > 0) AND (min_length IS NULL OR max_length IS NULL OR min_length <= max_length)
+  }
+
+}
+
+package "Payment Processing" {
+
+  entity "payments" as payments {
+    * payment_id : BIGINT <<PK>>
+    --
+    agent_user_id : BIGINT <<FK>>
+    * bill_amount : DECIMAL(18,2)
+    * biller_code : NVARCHAR(30)
+    * created_at : DATETIME2
+    * customer_user_id : BIGINT <<FK>>
+    failure_reason : NVARCHAR(255)
+    * fee_amount : DECIMAL(18,2)
+    * idempotency_key : NVARCHAR(100)
+    next_status_check_at : DATETIME2
+    * reference : NVARCHAR(30) <<UQ>>
+    * service_code : NVARCHAR(30)
+    * status : NVARCHAR(20)
+    * status_checks : INT
+    * updated_at : DATETIME2
+    * wallet_id : BIGINT <<FK>>
+    ..
+    unique (customer_user_id, idempotency_key)
+    check: bill_amount > 0 AND fee_amount >= 0
+  }
+
+  entity "payment_status_changes" as payment_status_changes {
+    * status_change_id : BIGINT <<PK>>
+    --
+    * changed_at : DATETIME2
+    from_status : NVARCHAR(20)
+    * payment_id : BIGINT <<FK>>
+    reason : NVARCHAR(255)
+    * to_status : NVARCHAR(20)
+  }
+
+}
+
+package "Notifications and Events" {
+
+  entity "notifications" as notifications {
+    * notification_id : BIGINT <<PK>>
+    --
+    * attempts : INT
+    * channel : NVARCHAR(10)
+    * created_at : DATETIME2
+    last_error : NVARCHAR(255)
+    * message : NVARCHAR(500)
+    next_attempt_at : DATETIME2
+    payment_reference : NVARCHAR(30)
+    * status : NVARCHAR(15)
+    * updated_at : DATETIME2
+    * user_id : BIGINT <<FK>>
+  }
+
+  entity "outbox_messages" as outbox_messages {
+    * outbox_message_id : BIGINT <<PK>>
+    --
+    * attempts : INT
+    * created_at : DATETIME2
+    last_error : NVARCHAR(255)
+    * payload : NVARCHAR(MAX)
+    published_at : DATETIME2
+    * routing_key : NVARCHAR(100)
+  }
+
+}
+
+package "Reconciliation" {
+
+  entity "reconciliation_runs" as reconciliation_runs {
+    * run_id : BIGINT <<PK>>
+    --
+    * biller_code : NVARCHAR(30)
+    * checked_count : INT
+    * report_date : DATE
+    * run_at : DATETIME2
+  }
+
+  entity "reconciliation_differences" as reconciliation_differences {
+    * difference_id : BIGINT <<PK>>
+    --
+    * action : NVARCHAR(30)
+    biller_amount : DECIMAL(18,2)
+    * kind : NVARCHAR(40)
+    local_amount : DECIMAL(18,2)
+    local_status : NVARCHAR(20)
+    * note : NVARCHAR(255)
+    * reference : NVARCHAR(30)
+    * review_status : NVARCHAR(10)
+    * run_id : BIGINT <<FK>>
+  }
+
+}
+
+package "Audit and Settings" {
+
+  entity "audit_records" as audit_records {
+    * audit_record_id : BIGINT <<PK>>
+    --
+    * action : NVARCHAR(60)
+    * actor : NVARCHAR(100)
+    journal_transaction_id : BIGINT <<FK>>
+    * occurred_at : DATETIME2
+    * reason : NVARCHAR(500)
+    reference_id : NVARCHAR(60)
+    reference_type : NVARCHAR(40)
+  }
+
+  entity "settings" as settings {
+    setting_key : NVARCHAR(100) <<PK>>
+    --
+    * updated_at : DATETIME2
+    * setting_value : NVARCHAR(100)
+  }
+
+}
+
+' ---------- relationships ----------
+journal_transactions |o--o{ audit_records : "journal_transaction_id"
+billers ||--o{ biller_services : "biller_id"
+users ||--o| customer_profiles : "user_id"
+payments ||--o| holds : "payment_id"
+wallets ||--o{ holds : "wallet_id"
+journal_transactions ||--o{ ledger_entries : "journal_id"
+wallets |o--o{ ledger_entries : "wallet_id"
+users ||--o{ notifications : "user_id"
+payments ||--o{ payment_status_changes : "payment_id"
+users |o--o{ payments : "agent_user_id"
+users ||--o{ payments : "customer_user_id"
+wallets ||--o{ payments : "wallet_id"
+reconciliation_runs ||--o{ reconciliation_differences : "run_id"
+biller_services ||--o{ service_input_fields : "biller_service_id"
+users |o--o{ top_ups : "agent_user_id"
+journal_transactions ||--o| top_ups : "journal_id"
+wallets ||--o{ top_ups : "wallet_id"
+users ||--o| wallets : "owner_user_id"
+
+@enduml

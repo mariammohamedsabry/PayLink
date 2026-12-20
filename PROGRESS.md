@@ -18,8 +18,10 @@
 - **Step 7 (CI/CD, audit, settings):** coverage + images + local deploy with health check and rollback (patch 07); audit log FR-25 (08a-c) and editable fees and limits FR-24 (09a-c), each test first; refactor of the fraud checks (10).
 - **Step 8 (event-driven Notifications and Reconciliation, patch 11):** outbox table + relay in the API, RabbitMQ in compose, a separate worker service (`src/PayLink.Worker`) that consumes payment outcomes (queues and delivers the messages) and reconciliation requests. `POST /api/admin/reconciliation/run` now answers 202 and the report is read from `/runs`. Migration: `AddOutbox`. See `docs/adr/0002-event-driven-notifications-and-reconciliation.md`.
 
+- **Step 9 (documentation and measurement):** ADR 0001 (architecture style), ADR 0002 (event-driven), ADR 0003 (data ownership); `docs/architecture-analysis.md` with load test numbers measured by `scripts/load-test.py` (ledger checked with `scripts/check-db.sql`); `docs/design-patterns.md` (five pattern notes and the table that maps each pattern to its folders); `docs/change-request-electroco-v2.md` (files that changed for v2 and the modules that did not); README with the load test and a documentation index.
+
 ## Next
-- ADR 0001 (architecture style) and ADR 0003 (who owns which data), one-page analysis of performance, availability and modifiability.
-- Load test (100 payments per second for 1 minute), pattern notes, prompt log entries for Phase 2.
-- API integration tests on SQL Server (WebApplicationFactory) once CI has a database service.
-- Final report, demo video, README check, tag `final`.
+- Prompt log: new Phase 2 entries in `docs/prompt-log.md` (at least 5, including at least 5 AI suggestions rejected or fixed, with the reason).
+- Update `docs/design/er-diagram.puml` so it matches the tables in the database (it still shows the Phase 1 design).
+- Final report (15 pages at most), demo video (8 minutes), tag `final`.
+- Not done: API integration tests on SQL Server (WebApplicationFactory); FR-27 (refund request for a completed payment) and FR-28 (daily totals), both Could.
