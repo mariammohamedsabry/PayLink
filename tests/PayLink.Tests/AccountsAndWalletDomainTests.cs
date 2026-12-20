@@ -6,24 +6,22 @@ namespace PayLink.Tests;
 public class AccountsAndWalletDomainTests
 {
     [Fact]
-    public void NewCustomerProfile_UsesBasicVerificationAndBasicLimit()
+    public void NewCustomerProfile_UsesBasicVerification()
     {
         var profile = new CustomerProfile(10);
 
         Assert.Equal(VerificationLevel.Basic, profile.VerificationLevel);
         Assert.Equal(AccountStatus.Active, profile.Status);
-        Assert.Equal(5000m, profile.DailyPaymentLimit);
     }
 
     [Fact]
-    public void UpgradeToVerified_RaisesDailyLimit()
+    public void UpgradeToVerified_MakesTheCustomerVerified()
     {
         var profile = new CustomerProfile(10);
 
         profile.UpgradeToVerified();
 
         Assert.Equal(VerificationLevel.Verified, profile.VerificationLevel);
-        Assert.Equal(30000m, profile.DailyPaymentLimit);
     }
 
     [Fact]

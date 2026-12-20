@@ -27,6 +27,9 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     scope.ServiceProvider.GetRequiredService<PayLinkDbContext>().Database.Migrate();
+
+    // FR-24: fee and limit values changed by an administrator before the restart are used again.
+    await scope.ServiceProvider.GetRequiredService<SettingsStore>().LoadCacheAsync(CancellationToken.None);
 }
 
 app.MapBillerCatalogEndpoints();
@@ -35,6 +38,7 @@ app.MapPaymentEndpoints();
 app.MapCallbackEndpoints();
 app.MapNotificationEndpoints();
 app.MapReconciliationEndpoints();
+app.MapSettingsEndpoints();
 app.MapDocsEndpoints();
 
 app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));

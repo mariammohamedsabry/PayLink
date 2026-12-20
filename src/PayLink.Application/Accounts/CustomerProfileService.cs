@@ -1,5 +1,6 @@
 using System.Globalization;
 using PayLink.Application.Abstractions;
+using PayLink.Application.Fraud;
 using PayLink.Domain.Accounts;
 using PayLink.Domain.Audit;
 
@@ -12,7 +13,7 @@ public sealed record CustomerProfileResult(
     decimal DailyPaymentLimit);
 
 // Administrative actions on a customer. Each one needs who did it and why, and writes an audit record (FR-25).
-public sealed class CustomerProfileService(ICustomerProfileRepository repository, IAuditLog audit)
+public sealed class CustomerProfileService(ICustomerProfileRepository repository, IAuditLog audit, FraudOptions fraudOptions)
 {
     // FR-2: a verified customer gets the higher daily limit.
     public Task<CustomerProfileResult> UpgradeToVerifiedAsync(long userId, string actor, string reason, CancellationToken cancellationToken = default) =>
@@ -38,6 +39,6 @@ public sealed class CustomerProfileService(ICustomerProfileRepository repository
         await audit.RecordAsync(record, cancellationToken);
         await repository.SaveChangesAsync(cancellationToken);
 
-        return new CustomerProfileResult(profile.UserId, profile.VerificationLevel, profile.Status, profile.DailyPaymentLimit);
+        return new CustomerProfileResult(profile.UserId, profile.VerificationLevel, profile.Status, fraudOptions.DailyLimitFor(profile.VerificationLevel));
     }
 }

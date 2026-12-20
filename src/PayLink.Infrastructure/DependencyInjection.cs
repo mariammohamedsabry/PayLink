@@ -31,6 +31,8 @@ public static class DependencyInjection
         services.AddScoped<IAgentDirectory, AgentDirectory>();
         services.AddScoped<INotificationStore, NotificationStore>();
         services.AddScoped<IReconciliationStore, ReconciliationStore>();
+        services.AddScoped<SettingsStore>();
+        services.AddScoped<ISettingsStore>(sp => sp.GetRequiredService<SettingsStore>());
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
 
         // Simulated notification providers (SMS, push, email); the demo can switch one of them "down".

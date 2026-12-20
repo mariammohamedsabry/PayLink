@@ -6,33 +6,27 @@ using PayLink.Application.Fraud;
 using PayLink.Application.Notifications;
 using PayLink.Application.Payments;
 using PayLink.Application.Reconciliation;
+using PayLink.Application.Settings;
 using PayLink.Application.Wallet;
-using PayLink.Domain.Fees;
+using PayLink.Infrastructure.Persistence;
 
 namespace PayLink.Api;
 
 public static class PaymentProcessingRegistration
 {
-    // Business rules (section 2.6 of the brief) come from configuration, not from code.
+    // Business rules (section 2.6 of the brief) come from configuration, not from code. The fee and limit values an
+    // administrator may edit (FR-24) are read through SettingsCache: appsettings.json plus the changes stored in the database.
+    // Their option objects are scoped, so every request builds them from the current values.
     public static IServiceCollection AddPaymentProcessing(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSingleton(new PaymentOptions
-        {
-            MinimumPayment = Decimal(configuration, "Payments:MinimumPayment"),
-            MaximumPayment = Decimal(configuration, "Payments:MaximumPayment"),
-            BillerTimeout = TimeSpan.FromSeconds((double)Decimal(configuration, "Payments:BillerTimeoutSeconds")),
-            AgentCommissionRate = Decimal(configuration, "Payments:AgentCommissionRate")
-        });
+        services.AddSingleton(new SettingsCache(key => configuration[key]));
+        services.AddScoped(sp => RuntimeSettings.BuildPaymentOptions(sp.GetRequiredService<SettingsCache>().Get));
+        services.AddScoped<SettingsService>();
 
         services.AddSingleton(TimeProvider.System);
 
         // Fraud checks: a chain of rules (blocked account, daily limit, velocity).
-        services.AddSingleton(new FraudOptions
-        {
-            MaxPaymentsInWindow = (int)Decimal(configuration, "Fraud:MaxPaymentsInWindow"),
-            Window = TimeSpan.FromSeconds((double)Decimal(configuration, "Fraud:WindowSeconds")),
-            BlockDuration = TimeSpan.FromMinutes((double)Decimal(configuration, "Fraud:BlockMinutes"))
-        });
+        services.AddScoped(sp => RuntimeSettings.BuildFraudOptions(sp.GetRequiredService<SettingsCache>().Get));
         services.AddScoped<IFraudCheck>(sp => new FraudChain(
             sp.GetRequiredService<IFraudDataSource>(), sp.GetRequiredService<FraudOptions>(), sp.GetRequiredService<TimeProvider>()));
 
@@ -56,16 +50,8 @@ public static class PaymentProcessingRegistration
         services.AddScoped<ReconciliationService>();
         services.AddScoped<ReconciliationQueryService>();
 
-        services.AddSingleton<IFeeCalculator>(_ => new FeeCalculator(
-            new Dictionary<string, IFeeStrategy>
-            {
-                ["ELECTROCO"] = new FixedFee(Decimal(configuration, "Fees:ElectroCo:Fixed")),
-                ["AQUACO"] = new FixedFee(Decimal(configuration, "Fees:AquaCo:Fixed")),
-                ["TOPUPNET"] = new PercentageFee(Decimal(configuration, "Fees:TopUpNet:Rate"), Decimal(configuration, "Fees:TopUpNet:Minimum")),
-                ["NETCO"] = new TieredFee(
-                    Decimal(configuration, "Fees:NetCo:Threshold"), Decimal(configuration, "Fees:NetCo:Low"), Decimal(configuration, "Fees:NetCo:High"))
-            },
-            Promotion(configuration)));
+        services.AddScoped<IFeeCalculator>(sp =>
+            RuntimeSettings.BuildFeeCalculator(sp.GetRequiredService<SettingsCache>().Get, sp.GetRequiredService<TimeProvider>()));
 
         services.AddScoped<PaymentService>();
         services.AddScoped<CustomerPaymentService>();
@@ -74,18 +60,6 @@ public static class PaymentProcessingRegistration
         services.AddScoped<WalletQueryService>();
         services.AddScoped<WalletTopUpService>();
         return services;
-    }
-
-    private static PromotionPeriod? Promotion(IConfiguration configuration)
-    {
-        var biller = configuration["Fees:Promotion:BillerCode"];
-        var start = configuration["Fees:Promotion:StartUtc"];
-        var end = configuration["Fees:Promotion:EndUtc"];
-        if (string.IsNullOrWhiteSpace(biller) || string.IsNullOrWhiteSpace(start) || string.IsNullOrWhiteSpace(end)) return null;
-
-        return new PromotionPeriod(biller,
-            DateTime.Parse(start, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal),
-            DateTime.Parse(end, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal));
     }
 
     private static decimal Decimal(IConfiguration configuration, string key) =>
