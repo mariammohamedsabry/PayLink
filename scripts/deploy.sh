@@ -26,7 +26,13 @@ for img in "${IMAGES[@]}"; do
 done
 
 # 3. Start the new version (the API applies its database migrations on startup).
-docker compose up -d --remove-orphans
+#    If compose cannot even start the stack, that is a failed deploy too: roll back.
+if ! docker compose up -d --remove-orphans; then
+  echo "docker compose up failed for $TAG. Rolling back." >&2
+  docker compose logs --tail 60 || true
+  bash scripts/rollback.sh || true
+  exit 1
+fi
 
 # 4. Health check; roll back on failure.
 if bash scripts/healthcheck.sh 30 5; then
