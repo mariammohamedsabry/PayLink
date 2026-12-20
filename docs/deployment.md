@@ -1,6 +1,6 @@
 # Local deployment, health check and rollback
 
-PayLink is deployed on one machine with `docker compose` (the API, SQL Server and the mock billers). The pipeline does this on every push to `main`.
+PayLink is deployed on one machine with `docker compose` (the API, the worker service, SQL Server, RabbitMQ and the mock billers). The pipeline does this on every push to `main`.
 
 ## How the pipeline deploys
 
@@ -9,7 +9,7 @@ PayLink is deployed on one machine with `docker compose` (the API, SQL Server an
 | Job | Runs on | What it does |
 |---|---|---|
 | `build-test` | every push | restore, format check (lint), build, all tests with coverage, fails if domain line coverage is below 70% |
-| `docker-images` | every push, after `build-test` | checks the compose file and builds the two images (API, mock billers) |
+| `docker-images` | every push, after `build-test` | checks the compose file and builds the three images (API, worker, mock billers) |
 | `deploy` | push to `main` only, after both jobs above | runs `scripts/deploy.sh` on the self-hosted runner |
 
 `scripts/deploy.sh`:

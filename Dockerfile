@@ -6,6 +6,7 @@ COPY src/PayLink.Domain/PayLink.Domain.csproj src/PayLink.Domain/
 COPY src/PayLink.Application/PayLink.Application.csproj src/PayLink.Application/
 COPY src/PayLink.Infrastructure/PayLink.Infrastructure.csproj src/PayLink.Infrastructure/
 COPY src/PayLink.Api/PayLink.Api.csproj src/PayLink.Api/
+COPY src/PayLink.Worker/PayLink.Worker.csproj src/PayLink.Worker/
 COPY src/PayLink.MockBillers/PayLink.MockBillers.csproj src/PayLink.MockBillers/
 COPY tests/PayLink.Tests/PayLink.Tests.csproj tests/PayLink.Tests/
 RUN dotnet restore PayLink.slnx

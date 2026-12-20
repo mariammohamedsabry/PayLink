@@ -15,7 +15,11 @@
 - **Step 5 (this drop, tests first):** fraud checks as a chain (blocked account, daily limit, velocity -> 10 minute block), support block/unblock, agent commission (40% of the fee, credited to the agent wallet when the payment completes), notifications (observer queues SMS + push, background worker delivers and retries 3 times, then Undelivered), agent registration, provider outage switch for the demo. Hard case 5 covered by a test and checked over HTTP.
 - **Step 6 (this drop):** ElectroCo API v2 change request (`ElectroCoV2Gateway`, chosen by `Billers:ElectroCo:ApiVersion`), re-query of Unknown payments after 1, 5 and 15 minutes (`UnknownPaymentRetryService` + worker), reconciliation against settlement files with a stored report (`ReconciliationService`, admin endpoints; hard case 7), test for hard case 8 (a new biller is only an adapter). Biller settings now come from configuration through one lookup, so `Program.cs` does not change when a biller changes.
 
+- **Step 7 (CI/CD, audit, settings):** coverage + images + local deploy with health check and rollback (patch 07); audit log FR-25 (08a-c) and editable fees and limits FR-24 (09a-c), each test first; refactor of the fraud checks (10).
+- **Step 8 (event-driven Notifications and Reconciliation, patch 11):** outbox table + relay in the API, RabbitMQ in compose, a separate worker service (`src/PayLink.Worker`) that consumes payment outcomes (queues and delivers the messages) and reconciliation requests. `POST /api/admin/reconciliation/run` now answers 202 and the report is read from `/runs`. Migration: `AddOutbox`. See `docs/adr/0002-event-driven-notifications-and-reconciliation.md`.
+
 ## Next
-4b. API integration tests on SQL Server (WebApplicationFactory) once CI has a database service.
-5b. Audit log (FR-25).
-6. CI: coverage + images + deploy; ADRs; ElectroCo v2 change; report; demo.
+- ADR 0001 (architecture style) and ADR 0003 (who owns which data), one-page analysis of performance, availability and modifiability.
+- Load test (100 payments per second for 1 minute), pattern notes, prompt log entries for Phase 2.
+- API integration tests on SQL Server (WebApplicationFactory) once CI has a database service.
+- Final report, demo video, README check, tag `final`.

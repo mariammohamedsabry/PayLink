@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 TAG="${1:-${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo local)}}"
 TAG="${TAG:0:12}"
-IMAGES=(paylink-api paylink-mock-billers)
+IMAGES=(paylink-api paylink-worker paylink-mock-billers)
 
 [ -f .env ] || { echo "Missing .env. Copy .env.example to .env first." >&2; exit 1; }
 

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using PayLink.Infrastructure;
 using PayLink.Infrastructure.Billers;
+using PayLink.Infrastructure.Messaging;
 using PayLink.Infrastructure.Persistence;
 using System.Text.Json.Serialization;
 using PayLink.Api;
@@ -15,7 +16,13 @@ builder.Services.AddInfrastructure(connectionString);
 // Biller integrations (adapters). Defaults match a local run; docker compose overrides them with Billers__* variables.
 builder.Services.AddBillerGateways(key => builder.Configuration[key]);
 
-builder.Services.AddPaymentProcessing(builder.Configuration);
+builder.Services.AddPaymentProcessing(key => builder.Configuration[key]);
+
+// Events: payments write their outcome to the outbox table, OutboxRelayWorker sends it to RabbitMQ, and the worker service
+// (src/PayLink.Worker) consumes it. Notification delivery and reconciliation runs happen there, not in this process.
+builder.Services.AddRabbitMq(key => builder.Configuration[key]);
+builder.Services.AddHostedService<UnknownPaymentWorker>();
+builder.Services.AddHostedService<OutboxRelayWorker>();
 
 // Enums travel as readable text ("Live", "AgentCash") instead of numbers.
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
