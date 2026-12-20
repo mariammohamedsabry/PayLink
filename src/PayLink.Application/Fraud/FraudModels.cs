@@ -16,6 +16,10 @@ public sealed class FraudOptions
     public int MaxPaymentsInWindow { get; init; } = 5;
     public TimeSpan Window { get; init; } = TimeSpan.FromSeconds(60);
     public TimeSpan BlockDuration { get; init; } = TimeSpan.FromMinutes(10);
+
+    // Section 2.6 daily limits (FR-24: editable at run time). Bill amounts only, fees excluded.
+    public decimal DailyLimitBasic { get; init; } = 5_000m;
+    public decimal DailyLimitVerified { get; init; } = 30_000m;
 }
 
 public interface IFraudCheck
