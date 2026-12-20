@@ -1,6 +1,6 @@
 # Performance, availability and modifiability of the chosen architecture
 
-One page for the architecture decision records (ADR 0001 to 0003). Numbers in the measured section come from the load test and are filled in from real runs; nothing here is estimated.
+One page for the architecture decision records (ADR 0001 to 0003). Numbers in the measured section come from a real load test run; nothing here is estimated.
 
 ## Performance
 
@@ -17,7 +17,20 @@ What limits it:
 - The mock AquaCo answers in 2 to 4 seconds by design, so a run that includes it measures that delay, not PayLink.
 - The fraud rules read recent payments of the account on each request.
 
-Measured (to be filled from the load test, see `scripts/load-test`): payments per second, 95th percentile latency, error rate, number of double charges (must be 0), number of negative balances (must be 0).
+Measured (load test `scripts/load-test.py`, run on 20 December 2026 on the team laptop with the whole stack in docker compose; the load generator ran on the same machine, so the numbers describe this setup and not a production environment):
+
+| Measure | Result |
+|---|---|
+| Load | 6000 payments in 60.1 s, ElectroCo, 1500 accounts, 4 payments each (the velocity rule allows 5 per account per minute) |
+| Throughput | 99.9 payments per second, target 100 met |
+| Outcomes | 6000 Completed, 0 failed, 0 rejected; every response was HTTP 200 |
+| Latency | p50 56 ms, p95 109 ms, p99 461 ms, maximum 1033 ms |
+| Negative balances | 0 |
+| Duplicate payments (same customer and idempotency key) | 0 |
+| Unbalanced journals (debits not equal to credits) | 0 |
+| Balance check | all 1500 test wallets ended at exactly 294.00 EGP (1000.00 top-up minus 4 x 176.50) |
+
+Limits of this measurement: every payment used its own idempotency key, so the run does not test repeated keys under load (hard case 1 does that in the unit tests); the billers are mocks that answer quickly; only ElectroCo was used, so AquaCo (2 to 4 seconds by design) and TopUpNet (callback) are not part of the number.
 
 ## Availability
 
