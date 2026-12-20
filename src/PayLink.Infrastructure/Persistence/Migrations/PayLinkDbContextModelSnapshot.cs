@@ -506,6 +506,10 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(100)")
                         .HasColumnName("idempotency_key");
 
+                    b.Property<DateTime?>("NextStatusCheckAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("next_status_check_at");
+
                     b.Property<string>("Reference")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -523,6 +527,10 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)")
                         .HasColumnName("status");
+
+                    b.Property<int>("StatusChecks")
+                        .HasColumnType("int")
+                        .HasColumnName("status_checks");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2")
@@ -545,6 +553,8 @@ namespace PayLink.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CustomerUserId", "IdempotencyKey")
                         .IsUnique();
+
+                    b.HasIndex("Status", "NextStatusCheckAt");
 
                     b.ToTable("payments", null, t =>
                         {
@@ -590,6 +600,107 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                     b.HasIndex("PaymentId");
 
                     b.ToTable("payment_status_changes", (string)null);
+                });
+
+            modelBuilder.Entity("PayLink.Domain.Reconciliation.ReconciliationDifference", b =>
+                {
+                    b.Property<long>("DifferenceId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("difference_id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("DifferenceId"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("action");
+
+                    b.Property<decimal?>("BillerAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("biller_amount");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("kind");
+
+                    b.Property<decimal?>("LocalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("local_amount");
+
+                    b.Property<string>("LocalStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("local_status");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("reference");
+
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasColumnName("review_status");
+
+                    b.Property<long>("RunId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("run_id");
+
+                    b.HasKey("DifferenceId");
+
+                    b.HasIndex("Reference");
+
+                    b.HasIndex("RunId");
+
+                    b.ToTable("reconciliation_differences", (string)null);
+                });
+
+            modelBuilder.Entity("PayLink.Domain.Reconciliation.ReconciliationRun", b =>
+                {
+                    b.Property<long>("RunId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("run_id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RunId"));
+
+                    b.Property<string>("BillerCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("biller_code");
+
+                    b.Property<int>("CheckedCount")
+                        .HasColumnType("int")
+                        .HasColumnName("checked_count");
+
+                    b.Property<DateTime>("ReportDate")
+                        .HasColumnType("date")
+                        .HasColumnName("report_date");
+
+                    b.Property<DateTime>("RunAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("run_at");
+
+                    b.HasKey("RunId");
+
+                    b.HasIndex("BillerCode", "ReportDate");
+
+                    b.ToTable("reconciliation_runs", (string)null);
                 });
 
             modelBuilder.Entity("PayLink.Domain.Wallet.Hold", b =>
@@ -859,6 +970,15 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PayLink.Domain.Reconciliation.ReconciliationDifference", b =>
+                {
+                    b.HasOne("PayLink.Domain.Reconciliation.ReconciliationRun", null)
+                        .WithMany("Differences")
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PayLink.Domain.Wallet.Hold", b =>
                 {
                     b.HasOne("PayLink.Domain.Payments.Payment", null)
@@ -920,6 +1040,11 @@ namespace PayLink.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PayLink.Domain.Payments.Payment", b =>
                 {
                     b.Navigation("History");
+                });
+
+            modelBuilder.Entity("PayLink.Domain.Reconciliation.ReconciliationRun", b =>
+                {
+                    b.Navigation("Differences");
                 });
 
             modelBuilder.Entity("PayLink.Domain.Wallet.JournalTransaction", b =>
