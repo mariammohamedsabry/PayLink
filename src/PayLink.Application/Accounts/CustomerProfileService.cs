@@ -1,5 +1,7 @@
+using System.Globalization;
 using PayLink.Application.Abstractions;
 using PayLink.Domain.Accounts;
+using PayLink.Domain.Audit;
 
 namespace PayLink.Application.Accounts;
 
@@ -48,13 +50,31 @@ public sealed class CustomerProfileService(ICustomerProfileRepository repository
         return new CustomerProfileResult(profile.UserId, profile.VerificationLevel, profile.Status, profile.DailyPaymentLimit);
     }
 
-    // TDD red step (FR-25): the audited versions. They exist only so the tests compile; the next step writes them.
+    // FR-25: the audited versions. Who did it and why are required, and the audit record is saved with the change.
     public Task<CustomerProfileResult> UpgradeToVerifiedAsync(long userId, string actor, string reason, CancellationToken cancellationToken = default) =>
-        throw new NotImplementedException("TDD red step.");
+        ApplyAuditedAsync(userId, actor, reason, "VerificationUpgraded", profile => profile.UpgradeToVerified(), cancellationToken);
 
     public Task<CustomerProfileResult> BlockAsync(long userId, string actor, string reason, CancellationToken cancellationToken = default) =>
-        throw new NotImplementedException("TDD red step.");
+        ApplyAuditedAsync(userId, actor, reason, "AccountBlocked", profile => profile.Block(), cancellationToken);
 
     public Task<CustomerProfileResult> UnblockAsync(long userId, string actor, string reason, CancellationToken cancellationToken = default) =>
-        throw new NotImplementedException("TDD red step.");
+        ApplyAuditedAsync(userId, actor, reason, "AccountUnblocked", profile => profile.Unblock(), cancellationToken);
+
+    private async Task<CustomerProfileResult> ApplyAuditedAsync(
+        long userId, string actor, string reason, string action, Action<CustomerProfile> change, CancellationToken cancellationToken)
+    {
+        var audit = _audit ?? throw new InvalidOperationException("No audit log is configured.");
+
+        var profile = await repository.GetAsync(userId, cancellationToken)
+            ?? throw new KeyNotFoundException("The customer was not found.");
+
+        // Built first: a missing who or why stops the action before anything changes.
+        var record = AuditRecord.Create(actor, action, reason, "Customer", userId.ToString(CultureInfo.InvariantCulture));
+
+        change(profile);
+        await audit.RecordAsync(record, cancellationToken);
+        await repository.SaveChangesAsync(cancellationToken);
+
+        return new CustomerProfileResult(profile.UserId, profile.VerificationLevel, profile.Status, profile.DailyPaymentLimit);
+    }
 }

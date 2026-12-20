@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PayLink.Application.Abstractions;
+using PayLink.Application.Audit;
 using PayLink.Application.BillerCatalog;
 using PayLink.Domain.Notifications;
 using PayLink.Infrastructure.Notifications;
@@ -19,6 +20,11 @@ public static class DependencyInjection
         services.AddScoped<IBillerCatalogRepository, BillerCatalogRepository>();
         services.AddScoped<BillerCatalogService>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
+
+        // FR-25: one AuditActor per request says who causes the money movements; AuditLog stores admin-action records.
+        services.AddScoped<AuditActor>();
+        services.AddScoped<IAuditActor>(sp => sp.GetRequiredService<AuditActor>());
+        services.AddScoped<IAuditLog, AuditLog>();
         services.AddScoped<IPaymentLedger, PaymentLedger>();
         services.AddScoped<ICustomerProfileRepository, CustomerProfileRepository>();
         services.AddScoped<IFraudDataSource, FraudDataSource>();

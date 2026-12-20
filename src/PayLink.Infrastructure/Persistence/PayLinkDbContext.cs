@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using PayLink.Application.Abstractions;
+using PayLink.Domain.Audit;
 using PayLink.Domain.Accounts;
 using PayLink.Domain.Wallet;
 using PayLink.Domain.Billers;
@@ -10,7 +12,11 @@ namespace PayLink.Infrastructure.Persistence;
 
 public class PayLinkDbContext : DbContext
 {
-    public PayLinkDbContext(DbContextOptions<PayLinkDbContext> options) : base(options) { }
+    private readonly IAuditActor? _auditActor;
+
+    // The actor is optional so design-time tools (dotnet ef) can still create the context with options only.
+    public PayLinkDbContext(DbContextOptions<PayLinkDbContext> options, IAuditActor? auditActor = null) : base(options) =>
+        _auditActor = auditActor;
 
     public DbSet<User> Users => Set<User>();
     public DbSet<CustomerProfile> CustomerProfiles => Set<CustomerProfile>();
@@ -26,6 +32,32 @@ public class PayLinkDbContext : DbContext
     public DbSet<PaymentStatusChange> PaymentStatusChanges => Set<PaymentStatusChange>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<ReconciliationRun> ReconciliationRuns => Set<ReconciliationRun>();
+    public DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
+
+    // FR-25 / NFR-05: every new journal transaction (every money movement) gets an audit record in the same save,
+    // so a movement cannot be committed without its who, when and why.
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        AuditNewJournals();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        AuditNewJournals();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void AuditNewJournals()
+    {
+        var newJournals = ChangeTracker.Entries<JournalTransaction>()
+            .Where(entry => entry.State == EntityState.Added)
+            .Select(entry => entry.Entity)
+            .ToList();
+
+        foreach (var journal in newJournals)
+            AuditRecords.Add(AuditRecord.ForJournal(journal, _auditActor?.Name ?? "system"));
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -239,6 +271,24 @@ public class PayLinkDbContext : DbContext
             entity.Property(x => x.To).HasColumnName("to_status").HasConversion<string>().HasMaxLength(20).IsRequired();
             entity.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(255);
             entity.Property(x => x.ChangedAt).HasColumnName("changed_at").IsRequired();
+        });
+
+        modelBuilder.Entity<AuditRecord>(entity =>
+        {
+            entity.ToTable("audit_records");
+            entity.HasKey(x => x.AuditRecordId);
+            entity.Property(x => x.AuditRecordId).HasColumnName("audit_record_id");
+            entity.Property(x => x.Actor).HasColumnName("actor").HasMaxLength(100).IsRequired();
+            entity.Property(x => x.Action).HasColumnName("action").HasMaxLength(60).IsRequired();
+            entity.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(500).IsRequired();
+            entity.Property(x => x.ReferenceType).HasColumnName("reference_type").HasMaxLength(40);
+            entity.Property(x => x.ReferenceId).HasColumnName("reference_id").HasMaxLength(60);
+            entity.Property(x => x.OccurredAt).HasColumnName("occurred_at").IsRequired();
+            entity.Property<long?>("JournalTransactionId").HasColumnName("journal_transaction_id");
+            entity.HasOne(x => x.Journal).WithMany().HasForeignKey("JournalTransactionId").OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex("JournalTransactionId");
+            entity.HasIndex(x => new { x.ReferenceType, x.ReferenceId });
+            entity.HasIndex(x => x.OccurredAt);
         });
 
         modelBuilder.Entity<ReconciliationRun>(entity =>
