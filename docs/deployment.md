@@ -18,7 +18,7 @@ PayLink is deployed on one machine with `docker compose` (the API, SQL Server an
 2. builds the new images, tagged with the commit (first 12 characters), and marks them `:current`;
 3. runs `docker compose up -d` (the API applies its migrations when it starts);
 4. runs `scripts/healthcheck.sh`: `GET /health`, `GET /health/db` and a connection to the mock billers, 30 tries, 5 seconds apart;
-5. if the health check fails, it prints the API log and runs `scripts/rollback.sh`, and the job is red.
+5. if `docker compose up` itself fails, or the health check fails, it prints the log and runs `scripts/rollback.sh`, and the job is red.
 
 ## One-time setup of the runner
 
@@ -28,7 +28,7 @@ PayLink is deployed on one machine with `docker compose` (the API, SQL Server an
 
 ## Rollback
 
-Automatic: the deploy script rolls back by itself when the health check fails.
+Automatic: the deploy script rolls back by itself when the stack does not start or the health check fails.
 
 Manual, to return to the version before the last deploy:
 
