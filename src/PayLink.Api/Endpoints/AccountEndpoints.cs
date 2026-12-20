@@ -1,4 +1,5 @@
 using PayLink.Application.Accounts;
+using PayLink.Application.Audit;
 using PayLink.Application.Wallet;
 using PayLink.Domain.Wallet;
 
@@ -30,9 +31,13 @@ public static class AccountEndpoints
             ApiErrors.Try(async () => Results.Ok(await service.GetHistoryAsync(userId, ct))))
             .WithSummary("Ledger entries of the wallet, newest first (FR-3, FR-5)");
 
-        customers.MapPost("/{userId:long}/top-ups", (long userId, TopUpBody body, WalletTopUpService service, CancellationToken ct) =>
+        customers.MapPost("/{userId:long}/top-ups", (long userId, TopUpBody body, WalletTopUpService service, AuditActor audit, CancellationToken ct) =>
             ApiErrors.Try(async () =>
-                Results.Ok(await service.TopUpAsync(new TopUpRequest(userId, body.Amount, body.Method, body.AgentUserId), ct))))
+            {
+                // FR-25: the top-up is audited as done by the customer, or by the agent who took the cash.
+                audit.Set(body.AgentUserId is null ? $"customer:{userId}" : $"agent:{body.AgentUserId}");
+                return Results.Ok(await service.TopUpAsync(new TopUpRequest(userId, body.Amount, body.Method, body.AgentUserId), ct));
+            }))
             .WithSummary("Top up the wallet with a simulated card or agent cash (FR-4)");
 
         app.MapPost("/api/admin/agents", (RegisterCustomerRequest body, CustomerRegistrationService service,
@@ -49,17 +54,29 @@ public static class AccountEndpoints
 
         admin.MapPost("/{userId:long}/upgrade-to-verified", (long userId, CustomerProfileService service,
             HttpContext context, IConfiguration configuration, CancellationToken ct) =>
-            ApiErrors.AdminTry(context, configuration, async () => Results.Ok(await service.UpgradeToVerifiedAsync(userId, ct))))
+            ApiErrors.AdminTry(context, configuration, async () =>
+            {
+                var (actor, reason) = AuditHeaders.Read(context);
+                return Results.Ok(await service.UpgradeToVerifiedAsync(userId, actor, reason, ct));
+            }))
             .WithSummary("Raise a customer to the verified level and the higher daily limit (FR-2)");
 
         admin.MapPost("/{userId:long}/block", (long userId, CustomerProfileService service,
             HttpContext context, IConfiguration configuration, CancellationToken ct) =>
-            ApiErrors.AdminTry(context, configuration, async () => Results.Ok(await service.BlockAsync(userId, ct))))
+            ApiErrors.AdminTry(context, configuration, async () =>
+            {
+                var (actor, reason) = AuditHeaders.Read(context);
+                return Results.Ok(await service.BlockAsync(userId, actor, reason, ct));
+            }))
             .WithSummary("Support: block an account; its payments are rejected until it is unblocked (FR-21)");
 
         admin.MapPost("/{userId:long}/unblock", (long userId, CustomerProfileService service,
             HttpContext context, IConfiguration configuration, CancellationToken ct) =>
-            ApiErrors.AdminTry(context, configuration, async () => Results.Ok(await service.UnblockAsync(userId, ct))))
+            ApiErrors.AdminTry(context, configuration, async () =>
+            {
+                var (actor, reason) = AuditHeaders.Read(context);
+                return Results.Ok(await service.UnblockAsync(userId, actor, reason, ct));
+            }))
             .WithSummary("Support: unblock an account (FR-21)");
 
         return app;

@@ -99,6 +99,62 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("PayLink.Domain.Audit.AuditRecord", b =>
+                {
+                    b.Property<long>("AuditRecordId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("audit_record_id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("AuditRecordId"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("actor");
+
+                    b.Property<long?>("JournalTransactionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("journal_transaction_id");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("ReferenceId")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("reference_id");
+
+                    b.Property<string>("ReferenceType")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("reference_type");
+
+                    b.HasKey("AuditRecordId");
+
+                    b.HasIndex("JournalTransactionId");
+
+                    b.HasIndex("OccurredAt");
+
+                    b.HasIndex("ReferenceType", "ReferenceId");
+
+                    b.ToTable("audit_records", (string)null);
+                });
+
             modelBuilder.Entity("PayLink.Domain.Billers.Biller", b =>
                 {
                     b.Property<long>("BillerId")
@@ -912,6 +968,16 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .HasForeignKey("PayLink.Domain.Accounts.CustomerProfile", "UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("PayLink.Domain.Audit.AuditRecord", b =>
+                {
+                    b.HasOne("PayLink.Domain.Wallet.JournalTransaction", "Journal")
+                        .WithMany()
+                        .HasForeignKey("JournalTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Journal");
                 });
 
             modelBuilder.Entity("PayLink.Domain.Billers.BillerServiceItem", b =>

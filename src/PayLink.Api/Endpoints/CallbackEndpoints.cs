@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using PayLink.Application.Audit;
 using PayLink.Application.Payments;
 
 namespace PayLink.Api.Endpoints;
@@ -10,10 +11,11 @@ public static class CallbackEndpoints
     {
         // TopUpNet reports the final result of an accepted top-up here, sometimes more than once (FR-14, hard case 6).
         app.MapPost("/api/callbacks/topupnet", (BillerCallbackBody body, PaymentService payments,
-            HttpContext context, IConfiguration configuration, ILogger<Program> logger, CancellationToken ct) =>
+            HttpContext context, IConfiguration configuration, AuditActor audit, ILogger<Program> logger, CancellationToken ct) =>
             ApiErrors.Try(async () =>
             {
                 if (!HasValidSecret(context, configuration)) return Results.Unauthorized();
+                audit.Set("biller:topupnet"); // FR-25: the money movements of a callback are caused by the biller.
 
                 var success = string.Equals(body.Status, "success", StringComparison.OrdinalIgnoreCase);
                 var failure = string.Equals(body.Status, "failed", StringComparison.OrdinalIgnoreCase);

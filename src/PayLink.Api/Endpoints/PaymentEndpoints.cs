@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using PayLink.Application.Audit;
 using PayLink.Application.Payments;
 using PayLink.Domain.Payments;
 
@@ -23,9 +24,11 @@ public static class PaymentEndpoints
         var customers = app.MapGroup("/api/customers").WithTags("Payments");
 
         customers.MapPost("/{userId:long}/payments", (long userId, PayBody body,
-            [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CustomerPaymentService service, CancellationToken ct) =>
+            [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CustomerPaymentService service, AuditActor audit, CancellationToken ct) =>
             ApiErrors.Try(async () =>
             {
+                // FR-25: the hold, charge and refund of this payment are audited as done by the customer, or by the agent.
+                audit.Set(body.AgentUserId is null ? $"customer:{userId}" : $"agent:{body.AgentUserId}");
                 var result = await service.PayAsync(userId, body.ServiceId, idempotencyKey, body.Amount, ApiErrors.Inputs(body.Inputs), body.AgentUserId, ct);
                 return Results.Json(result, statusCode: StatusFor(result.Status));
             }))
