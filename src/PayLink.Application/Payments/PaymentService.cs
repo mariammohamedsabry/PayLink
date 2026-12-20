@@ -14,7 +14,7 @@ public sealed class PaymentService
     private readonly IFeeCalculator _fees;
     private readonly IBillerGatewayFactory _gateways;
     private readonly PaymentOptions _options;
-    private readonly IFraudCheck? _fraud;
+    private readonly IFraudCheck _fraud;
     private readonly List<IPaymentObserver> _observers;
     private readonly IAgentDirectory? _agents;
 
@@ -24,7 +24,7 @@ public sealed class PaymentService
         IFeeCalculator fees,
         IBillerGatewayFactory gateways,
         PaymentOptions options,
-        IFraudCheck? fraud = null,
+        IFraudCheck fraud,
         IEnumerable<IPaymentObserver>? observers = null,
         IAgentDirectory? agents = null)
     {
@@ -64,32 +64,16 @@ public sealed class PaymentService
         var minimum = Math.Max(_options.MinimumPayment, command.MinimumAmount ?? 0m);
         var maximum = Math.Min(_options.MaximumPayment, command.MaximumAmount ?? decimal.MaxValue);
         if (command.Amount < minimum || command.Amount > maximum)
-        {
-            payment.Reject($"The amount must be between {minimum:0.00} and {maximum:0.00} EGP.");
-            await _payments.SaveAsync(payment, cancellationToken);
-            return ToResult(payment);
-        }
+            return await RejectAsync(payment, $"The amount must be between {minimum:0.00} and {maximum:0.00} EGP.", cancellationToken);
 
         // Fraud checks (section 2.2, step 4): blocked account, daily limit, velocity.
-        if (_fraud is not null)
-        {
-            var decision = await _fraud.CheckAsync(command.CustomerUserId, command.Amount, cancellationToken);
-            if (!decision.Allowed)
-            {
-                payment.Reject(decision.Reason ?? "The payment was rejected by the fraud checks.");
-                await _payments.SaveAsync(payment, cancellationToken);
-                return ToResult(payment);
-            }
-        }
+        var decision = await _fraud.CheckAsync(command.CustomerUserId, command.Amount, cancellationToken);
+        if (!decision.Allowed)
+            return await RejectAsync(payment, decision.Reason ?? "The payment was rejected by the fraud checks.", cancellationToken);
 
         // Hard case 4: check-and-hold is one atomic ledger operation, so only one of two simultaneous payments gets the money.
         var held = await _ledger.TryHoldFundsAsync(walletId, payment.PaymentId, payment.TotalAmount, cancellationToken);
-        if (!held)
-        {
-            payment.Reject("Insufficient funds in the wallet.");
-            await _payments.SaveAsync(payment, cancellationToken);
-            return ToResult(payment);
-        }
+        if (!held) return await RejectAsync(payment, "Insufficient funds in the wallet.", cancellationToken);
 
         payment.MarkFundsHeld();
         payment.MarkSentToBiller();
@@ -138,19 +122,30 @@ public sealed class PaymentService
     private async Task CompleteAsync(Payment payment, CancellationToken cancellationToken)
     {
         // The agent's commission is paid only now, when the payment completes.
-        long? agentWalletId = null;
-        var commission = 0m;
-        if (payment.AgentUserId is not null && _agents is not null && payment.FeeAmount > 0)
-        {
-            agentWalletId = await _agents.GetAgentWalletIdAsync(payment.AgentUserId.Value, cancellationToken);
-            if (agentWalletId is not null) commission = Money.Round(payment.FeeAmount * _options.AgentCommissionRate);
-        }
+        var (agentWalletId, commission) = await CalculateCommissionAsync(payment, cancellationToken);
 
         await _ledger.FinaliseHoldAsync(payment.PaymentId, payment.BillAmount, payment.FeeAmount,
             commission > 0 ? agentWalletId : null, commission, cancellationToken);
         payment.Complete();
         await _payments.SaveAsync(payment, cancellationToken);
         await NotifyObserversAsync(payment, cancellationToken);
+    }
+
+    // Section 2.6: the agent earns a share of PayLink's fee, only when the payment was made at an agent's terminal.
+    private async Task<(long? AgentWalletId, decimal Commission)> CalculateCommissionAsync(Payment payment, CancellationToken cancellationToken)
+    {
+        if (payment.AgentUserId is null || _agents is null || payment.FeeAmount <= 0) return (null, 0m);
+
+        var agentWalletId = await _agents.GetAgentWalletIdAsync(payment.AgentUserId.Value, cancellationToken);
+        return agentWalletId is null ? (null, 0m) : (agentWalletId, Money.Round(payment.FeeAmount * _options.AgentCommissionRate));
+    }
+
+    // A payment that stops before any money moves: Rejected with the reason the customer sees.
+    private async Task<PaymentResult> RejectAsync(Payment payment, string reason, CancellationToken cancellationToken)
+    {
+        payment.Reject(reason);
+        await _payments.SaveAsync(payment, cancellationToken);
+        return ToResult(payment);
     }
 
     private async Task FailAndRefundAsync(Payment payment, string reason, CancellationToken cancellationToken)

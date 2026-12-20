@@ -38,7 +38,7 @@ public class CustomerPaymentServiceTests
                 ["TOPUPNET"] = new PercentageFee(0.015m, 1m)
             });
             var factory = new BillerGatewayFactory([Electro, ScriptedBillerGateway.Always("TOPUPNET", BillerOutcome.Accepted)]);
-            var paymentService = new PaymentService(Payments, Ledger, fees, factory, options);
+            var paymentService = new PaymentService(Payments, Ledger, fees, factory, options, ScriptedFraudCheck.AllowAll);
             Service = new CustomerPaymentService(Catalog, factory, fees, paymentService, Payments, options);
         }
 

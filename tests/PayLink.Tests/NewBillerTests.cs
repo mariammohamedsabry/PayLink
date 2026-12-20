@@ -32,7 +32,7 @@ public class NewBillerTests
         var payments = new InMemoryPaymentRepository();
         var gasCo = new GasCoGateway();
         var fees = new FeeCalculator(new Dictionary<string, IFeeStrategy> { ["GASCO"] = new FixedFee(3m) });
-        var service = new PaymentService(payments, ledger, fees, new BillerGatewayFactory([gasCo]), new PaymentOptions());
+        var service = new PaymentService(payments, ledger, fees, new BillerGatewayFactory([gasCo]), new PaymentOptions(), ScriptedFraudCheck.AllowAll);
 
         var result = await service.PayAsync(new PayBillCommand(
             1, "GASCO", "GAS", "gas-1", 80m, new Dictionary<string, string> { ["customer_number"] = "998877" }));

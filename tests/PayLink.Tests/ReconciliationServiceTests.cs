@@ -40,7 +40,7 @@ public class ReconciliationServiceTests
 
             var options = new PaymentOptions { BillerTimeout = TimeSpan.FromMilliseconds(100) };
             var fees = new FeeCalculator(new Dictionary<string, IFeeStrategy> { ["ELECTROCO"] = new FixedFee(2.50m) });
-            Service = new PaymentService(Payments, Ledger, fees, new BillerGatewayFactory([Electro]), options);
+            Service = new PaymentService(Payments, Ledger, fees, new BillerGatewayFactory([Electro]), options, ScriptedFraudCheck.AllowAll);
             Reconciliation = new ReconciliationService(Payments, new BillerReportingSources([Electro]), Service, Store);
         }
 
